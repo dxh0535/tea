@@ -1,0 +1,11 @@
+{
+  "name": "tea-platform-prototype",
+  "version": "1.0.0",
+  "description": "一期食疗养生平台业务原型，包含用户端、顾问端、管理后台与轻量音视频演示能力。",
+  "main": "server/app.js",
+  "scripts": {
+    "start": "node server/app.js",
+    "test": "node --test tests/server.test.js"
+  },
+  "license": "UNLICENSED"
+}

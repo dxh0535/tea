@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>顾问端 | 食疗养生平台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <div class="hero">
+        <div>
+          <h1>健康顾问工作台</h1>
+          <p>顾问端使用 PC 浏览器操作，一次处理一个连线会话。可接单、查看实时视频、截图、录入调理信息、检索商品并提交食疗方案。</p>
+        </div>
+        <div class="nav-links">
+          <a href="/member">会员端</a>
+          <a href="/admin">管理后台</a>
+        </div>
+      </div>
+
+      <div class="grid two">
+        <section class="card stack">
+          <div class="section-title">
+            <h2>顾问登录</h2>
+            <span id="consultantStatus" class="status">未登录</span>
+          </div>
+          <div class="form-grid">
+            <label>账号<input id="consultantAccount" placeholder="consultant01" /></label>
+            <label>密码<input id="consultantPassword" type="password" placeholder="123456" /></label>
+          </div>
+          <div class="topbar">
+            <button id="consultantLoginBtn">登录工作台</button>
+            <button class="ghost" id="consultantLogoutBtn">退出</button>
+          </div>
+          <div class="hint">演示账号：consultant01 / 123456，consultant02 / 123456</div>
+        </section>
+
+        <section class="card stack">
+          <div class="section-title">
+            <h2>待接线队列</h2>
+            <button class="secondary" id="refreshQueueBtn">刷新队列</button>
+          </div>
+          <div id="queueBox" class="empty">登录后可查看待接线会员。</div>
+        </section>
+      </div>
+
+      <div class="grid two" style="margin-top:18px">
+        <section class="card stack">
+          <div class="section-title">
+            <h2>会话与媒体</h2>
+            <div class="meta"><span id="currentSessionTag">未接单</span></div>
+          </div>
+          <div class="video-shell">
+            <video id="remoteMemberVideo" autoplay playsinline></video>
+            <div class="topbar">
+              <button id="captureBtn" class="secondary">截屏保存</button>
+              <button id="endSessionBtn" class="warn">结束会话</button>
+            </div>
+            <div class="hint">顾问只发送语音、不发送视频；会话中支持截图归档。录制文件在结束会话后自动上传。</div>
+          </div>
+          <div id="mediaStatusBox" class="empty">当前未进入连线。</div>
+        </section>
+
+        <section class="card stack">
+          <div class="section-title">
+            <h2>辨证录入与方案</h2>
+            <span class="pill">一人一方</span>
+          </div>
+          <div class="form-grid">
+            <label>调理大类<select id="primaryCategory"></select></label>
+            <label>二级调理症候<select id="secondaryCategory"></select></label>
+          </div>
+          <div class="form-grid full">
+            <label>附加症状<textarea id="extraSymptoms" placeholder="例如：口干、乏力、睡浅、多梦"></textarea></label>
+            <label>其他问题<textarea id="otherIssues" placeholder="例如：近期饮食不规律、作息偏晚"></textarea></label>
+            <label>实时备注<textarea id="consultantNotes" placeholder="记录该会员的独特信息、沟通重点、生活习惯等"></textarea></label>
+          </div>
+          <div class="topbar">
+            <button id="saveDiagnosisBtn">保存辨证信息</button>
+            <span class="hint">先录入辨证信息，再检索商品并提交方案。</span>
+          </div>
+          <div class="form-grid">
+            <label>商品关键字<input id="productQuery" placeholder="输入商品名、SKU 或标签" /></label>
+            <label>产品线
+              <select id="productLine">
+                <option value="">全部产品线</option>
+                <option value="药膳茶饮">药膳茶饮</option>
+                <option value="药膳滋补">药膳滋补</option>
+                <option value="药膳美食">药膳美食</option>
+              </select>
+            </label>
+          </div>
+          <div class="topbar"><button class="secondary" id="searchProductsBtn">检索商品</button></div>
+          <div id="productResultBox" class="empty">检索结果会显示在这里。</div>
+          <div class="form-grid">
+            <label>服用天数<input id="planDays" type="number" value="7" min="1" /></label>
+            <label>注意事项<input id="planPrecautions" placeholder="如：避免辛辣、规律作息、多饮温水" /></label>
+          </div>
+          <div id="selectedProductsBox" class="empty">尚未加入推荐商品。</div>
+          <div class="topbar">
+            <button id="submitPlanBtn" class="good">提交食疗方案</button>
+            <span id="planSummary" class="hint">总价 ¥0.00</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script src="/shared/api.js"></script>
+    <script src="/consultant/consultant.js"></script>
+  </body>
+</html>

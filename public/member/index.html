@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>会员端 | 食疗养生平台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <div class="hero">
+        <div>
+          <h1>我要食疗</h1>
+          <p>先完成会员注册，再发起视频连线。顾问会根据舌诊、面诊和沟通情况，为你生成专属食疗调理方案。</p>
+        </div>
+        <div class="nav-links">
+          <a href="/consultant">顾问端</a>
+          <a href="/admin">管理后台</a>
+        </div>
+      </div>
+
+      <div class="grid two">
+        <section class="card stack">
+          <div class="section-title">
+            <h2>会员登录 / 注册</h2>
+            <span id="memberStatus" class="status">未登录</span>
+          </div>
+          <div class="form-grid">
+            <label>姓名<input id="registerName" placeholder="请输入姓名" /></label>
+            <label>手机号<input id="registerPhone" placeholder="请输入手机号" /></label>
+            <label>密码<input id="registerPassword" type="password" placeholder="设置登录密码" /></label>
+            <label>性别
+              <select id="registerGender">
+                <option value="">请选择</option>
+                <option value="女">女</option>
+                <option value="男">男</option>
+              </select>
+            </label>
+          </div>
+          <div class="topbar">
+            <button id="registerBtn">注册并登录</button>
+            <span class="hint">非会员点击“我要食疗”会先引导完成注册。</span>
+          </div>
+          <div class="form-grid">
+            <label>登录手机号<input id="loginPhone" placeholder="请输入手机号" /></label>
+            <label>登录密码<input id="loginPassword" type="password" placeholder="请输入密码" /></label>
+          </div>
+          <div class="topbar">
+            <button class="secondary" id="loginBtn">会员登录</button>
+            <button class="ghost" id="logoutBtn">退出当前会员</button>
+          </div>
+        </section>
+
+        <section class="card stack">
+          <div class="section-title">
+            <h2>视频连线</h2>
+            <span id="sessionStatus" class="status">未发起</span>
+          </div>
+          <div class="video-shell">
+            <video id="localVideo" autoplay playsinline muted></video>
+            <audio id="remoteAudio" autoplay></audio>
+            <div class="hint">用户端仅显示自己的本地画面，不显示顾问画面；顾问接单后可听到顾问语音。</div>
+          </div>
+          <div class="topbar">
+            <button id="applyBtn">我要食疗</button>
+            <button id="refreshBtn" class="secondary">刷新状态</button>
+          </div>
+          <div id="sessionBox" class="empty">登录后可发起视频连线申请。</div>
+        </section>
+      </div>
+
+      <section class="card stack" style="margin-top: 18px">
+        <div class="section-title">
+          <h2>我的方案与订单</h2>
+          <span class="pill">诊断后支付</span>
+        </div>
+        <div id="dashboardBox" class="empty">暂无会员数据。</div>
+      </section>
+    </div>
+
+    <script src="/shared/api.js"></script>
+    <script src="/member/member.js"></script>
+  </body>
+</html>

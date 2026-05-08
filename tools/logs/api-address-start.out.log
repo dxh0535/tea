@@ -1,0 +1,494 @@
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache miss. Loading state from SQL Server.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync loading normalized state.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore cache refreshed.
+info: TeaHealth.Api.Services.StartupWarmupService[0]
+      TeaHealth API startup warmup completed.
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://localhost:5188
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: D:\codex\tea\src\TeaHealth.Api
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore cache invalidated.
+info: TeaHealth.Api.Services.TeaService[0]
+      RTC stage active: session session-87 consultant consultant-1 acceptedAt 05/01/2026 03:54:07 waitSeconds 143159
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache miss. Loading state from SQL Server.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync loading normalized state.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore cache refreshed.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore cache refreshed.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore cache refreshed.
+info: TeaHealth.Api.Services.TeaService[0]
+      RTC signal webrtc-hangup: session session-87 from consultant to member
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.
+info: TeaHealth.Api.Services.StateStore[0]
+      StateStore.LoadAsync cache hit.

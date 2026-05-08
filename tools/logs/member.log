@@ -1,0 +1,623 @@
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+[31mfailed to load config from D:\codex\tea\apps\tea-member-mobile\vite.config.js[39m
+[31merror when starting preview server:
+Error: spawn EPERM
+    at ChildProcess.spawn (node:internal/child_process:414:11)
+    at Object.spawn (node:child_process:761:9)
+    at ensureServiceIsRunning (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2134:29)
+    at build (D:\codex\tea\apps\tea-member-mobile\node_modules\esbuild\lib\main.js:2025:26)
+    at bundleConfigFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66529:26)
+    at loadConfigFromFile (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66505:31)
+    at resolveConfig (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:66096:34)
+    at preview (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/chunks/dep-827b23df.js:65953:26)
+    at CAC.<anonymous> (file:///D:/codex/tea/apps/tea-member-mobile/node_modules/vite/dist/node/cli.js:897:30)[39m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+[2m10:42:39[22m [31m[1m[vite][22m[39m [31mhttp proxy error at /storage/category-logos/category-logo-1777548617682-9bf8960855064cd3a821fc9f9c80f63d.jpg:[39m
+Error: connect ECONNREFUSED ::1:5188
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1555:16)
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.19:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.124.6:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+
+> tea-member-mobile@1.0.0 serve
+> vite preview --host 0.0.0.0 --port 5174 --strictPort
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.101.225:[1m5174[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m

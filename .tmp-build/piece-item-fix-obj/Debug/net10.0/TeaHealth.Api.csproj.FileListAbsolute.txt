@@ -1,0 +1,8 @@
+D:\codex\tea\.tmp-build\piece-item-fix-obj\Debug\net10.0\TeaHealth.Api.csproj.AssemblyReference.cache
+D:\codex\tea\.tmp-build\piece-item-fix-obj\Debug\net10.0\rpswa.dswa.cache.json
+D:\codex\tea\.tmp-build\piece-item-fix-obj\Debug\net10.0\TeaHealth.Api.GeneratedMSBuildEditorConfig.editorconfig
+D:\codex\tea\.tmp-build\piece-item-fix-obj\Debug\net10.0\TeaHealth.Api.AssemblyInfoInputs.cache
+D:\codex\tea\.tmp-build\piece-item-fix-obj\Debug\net10.0\TeaHealth.Api.AssemblyInfo.cs
+D:\codex\tea\.tmp-build\piece-item-fix-obj\Debug\net10.0\TeaHealth.Api.csproj.CoreCompileInputs.cache
+D:\codex\tea\.tmp-build\piece-item-fix-obj\Debug\net10.0\TeaHealth.Api.MvcApplicationPartsAssemblyInfo.cs
+D:\codex\tea\.tmp-build\piece-item-fix-obj\Debug\net10.0\TeaHealth.Api.MvcApplicationPartsAssemblyInfo.cache
