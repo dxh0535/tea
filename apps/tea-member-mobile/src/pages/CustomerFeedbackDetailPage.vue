@@ -14,8 +14,8 @@ export default {
 </script>
 
 <template>
-<div class="phone-shell search-page-shell">
-  <section class="record-page-card feedback-detail-page">
+<div class="phone-shell feedback-detail-shell">
+  <section class="feedback-detail-page">
     <div class="page-head search-page-head">
       <div>
         <div class="eyebrow">精选反馈</div>
@@ -28,7 +28,7 @@ export default {
 
     <template v-else-if="selectedCustomerFeedback">
       <section class="feedback-detail-hero">
-        <img v-if="selectedCustomerFeedback.coverImageUrl" :src="selectedCustomerFeedback.coverImageUrl" alt="客户反馈脱敏图片" />
+        <img v-if="selectedCustomerFeedback.coverMediaUrl" :src="selectedCustomerFeedback.coverMediaUrl" alt="客户反馈脱敏图片" @error="$event.currentTarget.style.display = 'none'" />
         <div>
           <span>{{ selectedCustomerFeedback.secondaryCategoryName }}</span>
           <h3>{{ selectedCustomerFeedback.title }}</h3>
@@ -48,6 +48,10 @@ export default {
           <span>调理周期</span>
           <strong>{{ selectedCustomerFeedback.cycleText || "未填写" }}</strong>
         </div>
+        <div>
+          <span>开始调理时间</span>
+          <strong>{{ selectedCustomerFeedback.startTreatmentAt ? new Date(selectedCustomerFeedback.startTreatmentAt).toLocaleDateString("zh-CN") : "未填写" }}</strong>
+        </div>
       </section>
 
       <section v-if="selectedCustomerFeedback.commonSymptoms?.length || selectedCustomerFeedback.extraSymptoms?.length" class="search-detail-card">
@@ -58,12 +62,31 @@ export default {
         </div>
       </section>
 
-      <section v-if="selectedCustomerFeedback.videoUrl" class="search-detail-card">
-        <div class="section-head"><div class="eyebrow">脱敏视频</div></div>
-        <video :src="selectedCustomerFeedback.videoUrl" controls class="feedback-detail-video"></video>
+      <section v-if="selectedCustomerFeedback.media?.length" class="search-detail-card">
+        <div class="section-head"><div class="eyebrow">调理前后记录</div></div>
+        <div class="feedback-stage-wall">
+          <div>
+            <strong>调理前</strong>
+            <div class="feedback-detail-media-wall">
+              <template v-for="media in selectedCustomerFeedback.beforeMedia" :key="media.id || media.storageUrl">
+                <img v-if="media.mediaType === 'image'" :src="media.storageUrl" alt="调理前脱敏图片" />
+                <video v-else :src="media.storageUrl" controls playsinline></video>
+              </template>
+            </div>
+          </div>
+          <div>
+            <strong>调理后</strong>
+            <div class="feedback-detail-media-wall">
+              <template v-for="media in selectedCustomerFeedback.afterMedia" :key="media.id || media.storageUrl">
+                <img v-if="media.mediaType === 'image'" :src="media.storageUrl" alt="调理后脱敏图片" />
+                <video v-else :src="media.storageUrl" controls playsinline></video>
+              </template>
+            </div>
+          </div>
+        </div>
       </section>
 
-      <button class="primary wide search-consult-button" @click="startConsultationFromSearch(selectedCustomerFeedback)">我要食疗</button>
+      <button class="primary wide search-consult-button" @click="startConsultationFromSearch(selectedCustomerFeedback)">一人一方定制</button>
     </template>
 
     <div v-else class="empty-box section-empty">这条客户反馈暂时无法查看。</div>

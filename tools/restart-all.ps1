@@ -1,3 +1,10 @@
+param(
+    [ValidateSet("all", "api", "admin", "member", "consultant", "promotion")]
+    [string]$Only = "all",
+    [switch]$SkipBuild,
+    [switch]$SkipWarmup
+)
+
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -50,15 +57,34 @@ $services = @(
         WorkingDirectory = "D:\codex\tea\apps\tea-consultant"
         Command = "npm run serve"
         Log = (Join-Path $logsDir "consultant.log")
+    },
+    @{
+        Name = "promotion"
+        Port = 5176
+        Url = "http://localhost:5176/index.html"
+        WorkingDirectory = "D:\codex\tea\apps\tea-promotion-h5"
+        Command = "npm run serve"
+        Log = (Join-Path $logsDir "promotion.log")
     }
 )
+
+$targetServices = if ($Only -eq "all") {
+    $services
+}
+else {
+    $services | Where-Object { $_.Name -ieq $Only -or ($Only -eq "api" -and $_.Name -eq "API") }
+}
+
+if (-not $targetServices) {
+    throw "No service matched -Only $Only"
+}
 
 function Get-PortProcessIds {
     param(
         [int]$Port
     )
 
-    $lines = netstat -ano -p tcp | Select-String -Pattern "[:\.]$Port\s"
+    $lines = netstat -ano -p tcp | Select-String -Pattern "[:\.]$Port\s+.*\sLISTENING\s"
     if (-not $lines) {
         return @()
     }
@@ -220,34 +246,45 @@ function Warm-Endpoint {
 }
 
 Write-Host "Stopping old processes..." -ForegroundColor Cyan
-Stop-ApiProcesses
-foreach ($service in $services) {
+if ($Only -eq "all" -or $Only -eq "api") {
+    Stop-ApiProcesses
+}
+foreach ($service in $targetServices) {
     Stop-ServicePort -Port $service.Port
 }
 
 Start-Sleep -Seconds 1
 
-$apiService = $services | Where-Object { $_.Name -eq "API" } | Select-Object -First 1
-Build-Api -Service $apiService
+$apiService = $targetServices | Where-Object { $_.Name -eq "API" } | Select-Object -First 1
+if ($apiService -and -not $SkipBuild) {
+    Build-Api -Service $apiService
+}
+elseif ($apiService) {
+    if (-not (Test-Path $apiService.DllPath)) {
+        throw "API DLL not found: $($apiService.DllPath). Re-run without -SkipBuild."
+    }
+    Write-Host "Skipping API build." -ForegroundColor DarkYellow
+}
 
 Write-Host "Starting services..." -ForegroundColor Cyan
-foreach ($service in $services) {
+foreach ($service in $targetServices) {
     Start-ServiceProcess -Service $service
 }
 
 Write-Host "Checking service health..." -ForegroundColor Cyan
-foreach ($service in $services) {
+foreach ($service in $targetServices) {
     Wait-ServiceReady -Name $service.Name -Url $service.Url -LogPath $service.Log
 }
 
-Write-Host "Warming key endpoints..." -ForegroundColor Cyan
-Warm-Endpoint -Name "bootstrap" -Url "http://localhost:5188/api/bootstrap"
-Warm-Endpoint -Name "admin-dashboard" -Url "http://localhost:5188/api/admin/dashboard"
-Warm-Endpoint -Name "disease-management" -Url "http://localhost:5188/api/admin/extra-symptoms"
+if (-not $SkipWarmup -and ($Only -eq "all" -or $Only -eq "api")) {
+    Write-Host "Warming key endpoints..." -ForegroundColor Cyan
+    Warm-Endpoint -Name "bootstrap" -Url "http://localhost:5188/api/bootstrap"
+    Warm-Endpoint -Name "admin-dashboard" -Url "http://localhost:5188/api/admin/dashboard"
+    Warm-Endpoint -Name "disease-management" -Url "http://localhost:5188/api/admin/extra-symptoms"
+}
 
 Write-Host ""
-Write-Host "All services are ready:" -ForegroundColor Green
-Write-Host "admin       http://localhost:5173/index.html"
-Write-Host "member      http://localhost:5174/index.html"
-Write-Host "consultant  http://localhost:5175/index.html"
-Write-Host "api         http://localhost:5188/api/bootstrap"
+Write-Host "Requested services are ready:" -ForegroundColor Green
+foreach ($service in $targetServices) {
+    Write-Host ("{0,-10} {1}" -f $service.Name.ToLowerInvariant(), $service.Url)
+}

@@ -1,12 +1,18 @@
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { apiUrl } from "../lib/api";
 import PaginationBar from "./PaginationBar.vue";
 
 const admin = ref(JSON.parse(localStorage.getItem("tea-admin") || "null"));
 const diagnosisData = ref(null);
 const feedback = ref("");
+const loading = ref(false);
 const search = ref("");
+const startDate = ref("");
+const endDate = ref("");
+const directionFilter = ref("all");
+const statusFilter = ref("all");
+const selectedRecordId = ref("");
 const pagination = ref({ page: 1, pageSize: 20, totalCount: 0, totalPages: 0 });
 
 const sessions = computed(() => diagnosisData.value?.records || diagnosisData.value?.Records || []);
@@ -28,6 +34,10 @@ const secondaryCategoryMap = computed(() => {
   return map;
 });
 
+const directionOptions = computed(() =>
+  [...primaryCategoryMap.value.entries()].map(([id, name]) => ({ id, name }))
+);
+
 const diagnosisRecords = computed(() =>
   sessions.value
     .filter((item) => item.diagnosis || item.Diagnosis)
@@ -37,27 +47,52 @@ const diagnosisRecords = computed(() =>
       const diagnosis = item.diagnosis || item.Diagnosis || {};
       const submittedSymptoms = diagnosis.submittedSymptoms || diagnosis.SubmittedSymptoms || [];
       const mediaAssets = item.mediaAssets || item.MediaAssets || [];
+      const plan = item.plan || item.Plan || null;
+      const payment = item.payment || item.Payment || null;
+      const fulfillment = item.fulfillment || item.Fulfillment || null;
 
       return {
         id: diagnosis.id || diagnosis.Id || session.id || session.Id,
+        sessionId: session.id || session.Id || "",
         memberName: member.name || member.Name || "--",
         memberPhone: member.phone || member.Phone || "--",
+        memberGender: member.gender || member.Gender || "",
+        memberBirthday: member.birthday || member.Birthday || "",
         sessionNo: session.sessionNo || session.SessionNo || "--",
+        sessionStatus: session.status || session.Status || "",
         primaryCategoryId: diagnosis.primaryCategoryId || diagnosis.PrimaryCategoryId || "",
         secondaryCategoryId: diagnosis.secondaryCategoryId || diagnosis.SecondaryCategoryId || "",
         extraSymptoms: diagnosis.extraSymptoms || diagnosis.ExtraSymptoms || "",
         otherIssues: diagnosis.otherIssues || diagnosis.OtherIssues || "",
         consultantNotes: diagnosis.consultantNotes || diagnosis.ConsultantNotes || "",
-        updatedAt: diagnosis.updatedAt || diagnosis.UpdatedAt || "",
+        updatedAt: diagnosis.updatedAt || diagnosis.UpdatedAt || session.queuedAt || session.QueuedAt || "",
         submittedSymptoms,
         mediaAssets,
-        plan: item.plan || item.Plan || null,
-        payment: item.payment || item.Payment || null,
-        fulfillment: item.fulfillment || item.Fulfillment || null
+        plan,
+        payment,
+        fulfillment
       };
+    })
+    .filter((record) => {
+      if (directionFilter.value !== "all" && record.primaryCategoryId !== directionFilter.value) return false;
+      if (statusFilter.value !== "all" && recordStatusKey(record) !== statusFilter.value) return false;
+      return true;
     })
     .sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)))
 );
+
+const selectedRecord = computed(() =>
+  diagnosisRecords.value.find((item) => item.id === selectedRecordId.value) || diagnosisRecords.value[0] || null
+);
+
+const statusTabs = computed(() => [
+  { key: "all", label: "全部", count: Number(pagination.value.totalCount || diagnosisRecords.value.length) },
+  { key: "pending_pay", label: "待支付", count: diagnosisRecords.value.filter((item) => recordStatusKey(item) === "pending_pay").length },
+  { key: "in_progress", label: "调理中", count: diagnosisRecords.value.filter((item) => recordStatusKey(item) === "in_progress").length },
+  { key: "completed", label: "已完成", count: diagnosisRecords.value.filter((item) => recordStatusKey(item) === "completed").length },
+  { key: "no_plan", label: "未生成方案", count: diagnosisRecords.value.filter((item) => recordStatusKey(item) === "no_plan").length },
+  { key: "cancelled", label: "已取消", count: diagnosisRecords.value.filter((item) => recordStatusKey(item) === "cancelled").length }
+]);
 
 async function api(path, options = {}) {
   const response = await fetch(apiUrl(path), {
@@ -74,22 +109,21 @@ async function api(path, options = {}) {
 function setFeedback(message) {
   feedback.value = message;
   window.setTimeout(() => {
-    if (feedback.value === message) {
-      feedback.value = "";
-    }
+    if (feedback.value === message) feedback.value = "";
   }, 3000);
 }
 
 async function refresh() {
   if (!admin.value) return;
+  loading.value = true;
   try {
     const params = new URLSearchParams({
       page: String(pagination.value.page || 1),
       pageSize: String(pagination.value.pageSize || 20)
     });
-    if (search.value.trim()) {
-      params.set("query", search.value.trim());
-    }
+    if (search.value.trim()) params.set("query", search.value.trim());
+    if (startDate.value) params.set("startTime", `${startDate.value}T00:00:00`);
+    if (endDate.value) params.set("endTime", `${endDate.value}T23:59:59`);
     diagnosisData.value = await api(`/api/admin/diagnosis-records?${params}`);
     pagination.value = {
       page: Number(diagnosisData.value?.pagination?.page || diagnosisData.value?.Pagination?.Page || pagination.value.page || 1),
@@ -99,10 +133,22 @@ async function refresh() {
     };
   } catch (err) {
     setFeedback(err instanceof Error ? err.message : "加载失败");
+  } finally {
+    loading.value = false;
   }
 }
 
 function handleSearch() {
+  pagination.value.page = 1;
+  refresh();
+}
+
+function resetFilters() {
+  search.value = "";
+  startDate.value = "";
+  endDate.value = "";
+  directionFilter.value = "all";
+  statusFilter.value = "all";
   pagination.value.page = 1;
   refresh();
 }
@@ -118,16 +164,47 @@ function changePageSize(pageSize) {
   refresh();
 }
 
+function selectRecord(record) {
+  selectedRecordId.value = record?.id || "";
+}
+
 function formatDateTime(value) {
   if (!value) return "--";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString("zh-CN", { hour12: false });
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function formatDate(value) {
+  if (!value) return "--";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function formatCurrency(value) {
-  const amount = Number(value || 0);
-  return `¥${amount.toFixed(2)}`;
+  return `¥${Number(value || 0).toFixed(2)}`;
+}
+
+function maskPhone(value) {
+  const text = String(value || "");
+  if (text.length < 7) return text || "--";
+  return `${text.slice(0, 3)}****${text.slice(-4)}`;
+}
+
+function memberAge(record) {
+  const birthday = record?.memberBirthday;
+  if (!birthday) return "";
+  const date = new Date(birthday);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  let age = now.getFullYear() - date.getFullYear();
+  const passedBirthday = now.getMonth() > date.getMonth() ||
+    (now.getMonth() === date.getMonth() && now.getDate() >= date.getDate());
+  if (!passedBirthday) age -= 1;
+  return age > 0 ? `${age}岁` : "";
 }
 
 function splitSymptoms(value) {
@@ -147,6 +224,7 @@ function secondaryNameById(id) {
 }
 
 function symptomGroups(record) {
+  if (!record) return [];
   const groups = record.submittedSymptoms
     .map((item, index) => ({
       id: `${record.id}-group-${index}`,
@@ -156,9 +234,7 @@ function symptomGroups(record) {
     }))
     .filter((item) => item.secondaryName || item.symptoms.length);
 
-  if (groups.length) {
-    return groups;
-  }
+  if (groups.length) return groups;
 
   return [
     {
@@ -170,638 +246,788 @@ function symptomGroups(record) {
   ];
 }
 
-function createDemoImage(title, subtitle, colors) {
-  const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
-      <defs>
-        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="${colors[0]}"/>
-          <stop offset="100%" stop-color="${colors[1]}"/>
-        </linearGradient>
-      </defs>
-      <rect width="720" height="540" rx="36" fill="url(#g)"/>
-      <circle cx="560" cy="120" r="104" fill="rgba(255,255,255,0.18)"/>
-      <circle cx="170" cy="390" r="138" fill="rgba(255,255,255,0.12)"/>
-      <text x="56" y="92" fill="#ffffff" font-size="40" font-family="Microsoft YaHei, Arial, sans-serif" font-weight="700">${title}</text>
-      <text x="56" y="148" fill="#ecfeff" font-size="24" font-family="Microsoft YaHei, Arial, sans-serif">${subtitle}</text>
-    </svg>
-  `;
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
-}
-
-function demoImages(record) {
-  const secondary = secondaryNameById(record.secondaryCategoryId);
-  return [
-    {
-      id: `${record.id}-demo-tongue`,
-      url: createDemoImage("舌象采集图", secondary, ["#0f766e", "#14b8a6"]),
-      title: "舌象采集图",
-      interpretation: "舌苔偏厚，中部色泽略深，结合当前二级症候，建议重点观察湿滞与脾胃运化状态。"
-    },
-    {
-      id: `${record.id}-demo-face`,
-      url: createDemoImage("面诊观察图", record.memberName, ["#1d4ed8", "#38bdf8"]),
-      title: "面诊观察图",
-      interpretation: "面部气色略疲，眼周与唇色可作为辅助判断信息，建议与附加症状综合分析。"
-    },
-    {
-      id: `${record.id}-demo-detail`,
-      url: createDemoImage("局部特征图", record.sessionNo, ["#7c3aed", "#ec4899"]),
-      title: "局部特征图",
-      interpretation: "局部纹理与肤色变化可作为阶段性复诊对比依据，适合留档追踪前后改善情况。"
-    }
-  ];
+function mainSymptomGroup(record) {
+  return symptomGroups(record)[0] || { primaryName: "--", secondaryName: "--", symptoms: [] };
 }
 
 function diagnosisImages(record) {
-  const images = record.mediaAssets
+  if (!record) return [];
+  return record.mediaAssets
     .filter((asset) => {
       const type = String(asset.type || asset.Type || "").toLowerCase();
       const url = asset.storageUrl || asset.StorageUrl || "";
-      return Boolean(url) && ["screenshot", "image", "tongue", "face", "capture"].includes(type);
+      return Boolean(url) && ["screenshot", "image", "tongue", "face", "capture", "upload_image"].includes(type);
     })
     .map((asset, index) => ({
       id: asset.id || asset.Id || `${record.id}-image-${index}`,
-      url: asset.storageUrl || asset.StorageUrl || "",
-      title: asset.title || asset.Title || asset.typeLabel || asset.TypeLabel || `诊断图片 ${index + 1}`,
-      interpretation:
-        asset.interpretation ||
-        asset.Interpretation ||
-        asset.description ||
-        asset.Description ||
-        asset.notes ||
-        asset.Notes ||
-        "待补充图片解读"
+      url: normalizeImageUrl(asset.storageUrl || asset.StorageUrl || ""),
+      title: imageTitle(asset, index)
     }));
+}
 
-  return images.length ? images : demoImages(record);
+function normalizeImageUrl(value) {
+  if (!value) return "";
+  if (/^(https?:|data:)/i.test(value)) return value;
+  if (value.startsWith("/")) return apiUrl(value);
+  return value;
+}
+
+function imageTitle(asset, index) {
+  const type = String(asset.type || asset.Type || "").toLowerCase();
+  if (type.includes("tongue")) return "舌象照片";
+  if (type.includes("face")) return "面部照片";
+  return `图像资料 ${index + 1}`;
 }
 
 function planItems(record) {
-  const plan = record.plan || {};
+  const plan = record?.plan || {};
   return plan.planItems || plan.PlanItems || [];
 }
 
 function planDays(record) {
-  const plan = record.plan || {};
-  return plan.days || plan.Days || 0;
+  const plan = record?.plan || {};
+  return Number(plan.days || plan.Days || 0);
 }
 
 function planTotal(record) {
-  const plan = record.plan || {};
-  return plan.totalPrice || plan.TotalPrice || 0;
+  const plan = record?.plan || {};
+  return Number(plan.totalPrice || plan.TotalPrice || 0);
 }
 
-function planDailyPrice(record) {
-  const plan = record.plan || {};
-  return plan.dailyPrice || plan.DailyPrice || 0;
+function paymentStatus(record) {
+  return record?.payment?.status || record?.payment?.Status || "";
 }
 
-function planPrecautions(record) {
-  const plan = record.plan || {};
-  return plan.precautions || plan.Precautions || "";
+function fulfillmentStatus(record) {
+  return record?.fulfillment?.status || record?.fulfillment?.Status || "";
 }
 
-function paymentStatusLabel(record) {
-  const status = record.payment?.status || record.payment?.Status;
-  return (
-    {
-      pending: "待支付",
-      paid: "已支付",
-      closed: "已关闭",
-      refunded: "已退款"
-    }[status] || "未生成支付单"
-  );
+function recordStatusKey(record) {
+  if (!record?.plan) return "no_plan";
+  const pay = paymentStatus(record);
+  const fulfillment = fulfillmentStatus(record);
+  if (pay === "pending") return "pending_pay";
+  if (pay === "closed" || pay === "refunded" || fulfillment === "closed") return "cancelled";
+  if (fulfillment === "delivered" || fulfillment === "completed") return "completed";
+  return "in_progress";
 }
 
-function fulfillmentStatusLabel(record) {
-  const status = record.fulfillment?.status || record.fulfillment?.Status;
-  return (
-    {
-      paid_pending_ship: "待发货",
-      shipped: "已发货",
-      delivered: "已签收",
-      completed: "已完成",
-      closed: "已关闭"
-    }[status] || "未生成履约单"
-  );
+function recordStatusLabel(record) {
+  return ({
+    pending_pay: "待支付",
+    in_progress: "调理中",
+    completed: "已完成",
+    no_plan: "未生成方案",
+    cancelled: "已取消"
+  }[recordStatusKey(record)] || "未生成方案");
 }
+
+function recordStatusTone(record) {
+  return recordStatusKey(record);
+}
+
+function statusActionLabel(record) {
+  const key = recordStatusKey(record);
+  if (key === "pending_pay") return "去支付";
+  if (key === "in_progress") return "跟踪调理";
+  if (key === "completed") return "复诊记录";
+  if (key === "no_plan") return "生成方案";
+  if (key === "cancelled") return "重新诊断";
+  return "查看详情";
+}
+
+function showPlaceholderAction(message) {
+  setFeedback(message);
+}
+
+watch(diagnosisRecords, (records) => {
+  if (!records.length) {
+    selectedRecordId.value = "";
+    return;
+  }
+  if (!records.some((item) => item.id === selectedRecordId.value)) {
+    selectedRecordId.value = records[0].id;
+  }
+});
 
 onMounted(refresh);
 </script>
 
 <template>
-  <div class="diagnosis-page">
-    <section class="toolbar-card">
-      <div class="toolbar-head">
-        <div>
-          <div class="kicker">诊断检索</div>
-          <h2>会员诊断记录页</h2>
-        </div>
-        <span class="badge soft">{{ Number(pagination.totalCount || diagnosisRecords.length) }} 条</span>
+  <div class="diagnosis-modern-page">
+    <section class="diagnosis-toolbar">
+      <div class="diagnosis-search-box">
+        <input v-model="search" placeholder="搜索姓名 / 手机号" @keyup.enter="handleSearch" />
+        <span>⌕</span>
       </div>
-
-      <div class="toolbar-row">
-        <input v-model="search" placeholder="输入会员姓名、手机号、会话号筛选诊断记录" />
-        <button class="primary" @click="handleSearch">搜索</button>
+      <button class="plain-tool-button" type="button">▣ 时间筛选</button>
+      <button class="orange-tool-button" type="button" @click="showPlaceholderAction('新建诊断功能稍后接入')">＋ 新建诊断</button>
+      <div class="admin-mini-profile">
+        <span>{{ (admin?.name || admin?.Name || admin?.account || "张店长").slice(0, 1) }}</span>
+        <strong>{{ admin?.name || admin?.Name || admin?.account || "张店长" }}</strong>
       </div>
-
-      <div v-if="feedback" class="feedback">{{ feedback }}</div>
     </section>
 
-    <section class="panel-card">
-      <div class="panel-head">
-        <div>
-          <div class="kicker">辨证留档</div>
-          <h3>会员诊断记录列表</h3>
+    <section class="diagnosis-workbench">
+      <main class="diagnosis-list-panel">
+        <nav class="diagnosis-status-tabs">
+          <button
+            v-for="tab in statusTabs"
+            :key="tab.key"
+            :class="{ active: statusFilter === tab.key }"
+            type="button"
+            @click="statusFilter = tab.key"
+          >
+            {{ tab.label }} <span>({{ tab.count }})</span>
+          </button>
+        </nav>
+
+        <div class="diagnosis-filter-row">
+          <label class="date-range">
+            <span>诊断时间</span>
+            <input v-model="startDate" type="date" />
+            <i>-</i>
+            <input v-model="endDate" type="date" />
+          </label>
+          <label>
+            <span>调理方向</span>
+            <select v-model="directionFilter">
+              <option value="all">全部</option>
+              <option v-for="item in directionOptions" :key="item.id" :value="item.id">{{ item.name }}</option>
+            </select>
+          </label>
+          <label>
+            <span>状态</span>
+            <select v-model="statusFilter">
+              <option value="all">全部</option>
+              <option value="pending_pay">待支付</option>
+              <option value="in_progress">调理中</option>
+              <option value="completed">已完成</option>
+              <option value="no_plan">未生成方案</option>
+              <option value="cancelled">已取消</option>
+            </select>
+          </label>
+          <label>
+            <span>关键词</span>
+            <input v-model="search" placeholder="搜索姓名 / 手机号" @keyup.enter="handleSearch" />
+          </label>
+          <button class="reset-button" type="button" @click="resetFilters">重置</button>
+          <button class="query-button" type="button" :disabled="loading" @click="handleSearch">{{ loading ? "查询中" : "查询" }}</button>
         </div>
-      </div>
 
-      <div v-if="diagnosisRecords.length" class="diagnosis-list">
-        <article v-for="item in diagnosisRecords" :key="item.id" class="diagnosis-row">
-          <div class="diagnosis-top">
-            <div>
-              <div class="member-name">{{ item.memberName }}</div>
-              <div class="member-meta">{{ item.memberPhone }} · {{ item.sessionNo }}</div>
-            </div>
-            <div class="diagnosis-time">{{ formatDateTime(item.updatedAt) }}</div>
-          </div>
+        <div v-if="feedback" class="diagnosis-feedback">{{ feedback }}</div>
 
-          <div class="diagnosis-content">
-            <div class="diagnosis-main">
-              <div class="diagnosis-groups">
-                <div v-for="group in symptomGroups(item)" :key="group.id" class="symptom-group">
-                  <div class="symptom-group-head">
-                    <span class="group-label">调理大类</span>
-                    <span class="diagnosis-chip accent">{{ group.primaryName }}</span>
-                    <span class="group-label">二级症候</span>
-                    <span class="diagnosis-chip primary">{{ group.secondaryName }}</span>
-                  </div>
-
-                  <div class="symptom-group-body">
-                    <div class="diagnosis-label">附加症状</div>
-                    <div class="diagnosis-chip-list">
-                      <span v-for="symptom in group.symptoms" :key="`${group.id}-${symptom}`" class="diagnosis-chip">
-                        {{ symptom }}
-                      </span>
-                      <span v-if="!group.symptoms.length" class="diagnosis-chip soft">暂无附加症状</span>
-                    </div>
-                  </div>
-                </div>
+        <div v-if="diagnosisRecords.length" class="diagnosis-record-list">
+          <article
+            v-for="item in diagnosisRecords"
+            :key="item.id"
+            class="diagnosis-record-card"
+            :class="{ selected: selectedRecord?.id === item.id }"
+            @click="selectRecord(item)"
+          >
+            <section class="diagnosis-member-cell">
+              <div class="member-avatar">{{ item.memberName.slice(0, 1) }}</div>
+              <div>
+                <h3>{{ item.memberName }} <em v-if="memberAge(item)">{{ item.memberGender }} {{ memberAge(item) }}</em></h3>
+                <p>{{ maskPhone(item.memberPhone) }}</p>
+                <p>诊断时间：{{ formatDateTime(item.updatedAt) }}</p>
+                <p>诊断编号：{{ item.sessionNo }}</p>
               </div>
+            </section>
 
-              <div v-if="item.otherIssues" class="diagnosis-note">综合补充：{{ item.otherIssues }}</div>
-              <div v-if="item.consultantNotes" class="diagnosis-note">顾问备注：{{ item.consultantNotes }}</div>
-
-              <section class="plan-block">
-                <div class="plan-block-head">
-                  <div class="diagnosis-label">推荐调理方案</div>
-                  <div class="plan-status-list">
-                    <span class="diagnosis-chip accent">{{ paymentStatusLabel(item) }}</span>
-                    <span class="diagnosis-chip soft">{{ fulfillmentStatusLabel(item) }}</span>
-                  </div>
-                </div>
-
-                <div v-if="item.plan" class="plan-block-body">
-                  <div class="plan-metrics">
-                    <div class="plan-metric">
-                      <span>调理天数</span>
-                      <strong>{{ planDays(item) || "--" }}<template v-if="planDays(item)"> 天</template></strong>
-                    </div>
-                    <div class="plan-metric">
-                      <span>日均价格</span>
-                      <strong>{{ formatCurrency(planDailyPrice(item)) }}</strong>
-                    </div>
-                    <div class="plan-metric">
-                      <span>方案总价</span>
-                      <strong>{{ formatCurrency(planTotal(item)) }}</strong>
-                    </div>
-                    <div class="plan-metric">
-                      <span>支付情况</span>
-                      <strong>{{ paymentStatusLabel(item) }}</strong>
-                    </div>
-                  </div>
-
-                  <div v-if="planItems(item).length" class="plan-product-list">
-                    <article
-                      v-for="(planItem, index) in planItems(item)"
-                      :key="planItem.id || planItem.Id || `${item.id}-plan-${index}`"
-                      class="plan-product-item"
-                    >
-                      <div class="plan-product-name">{{ planItem.productName || planItem.ProductName || `推荐产品 ${index + 1}` }}</div>
-                      <div class="plan-product-meta">
-                        <span>数量 {{ planItem.quantity || planItem.Quantity || 1 }}</span>
-                        <span v-if="planItem.days || planItem.Days">天数 {{ planItem.days || planItem.Days }}</span>
-                        <strong>{{ formatCurrency(planItem.totalPrice || planItem.TotalPrice || planItem.price || planItem.Price || 0) }}</strong>
-                      </div>
-                    </article>
-                  </div>
-
-                  <div v-if="planPrecautions(item)" class="plan-precautions">注意事项：{{ planPrecautions(item) }}</div>
-                </div>
-
-                <div v-else class="diagnosis-note plan-empty">当前诊断记录还没有生成推荐调理方案。</div>
-              </section>
-            </div>
-
-            <aside class="image-section">
-              <div class="image-grid">
-                <article v-for="image in diagnosisImages(item)" :key="image.id" class="image-card">
-                  <div class="image-frame">
-                    <img :src="image.url" :alt="image.title" />
-                  </div>
-                  <div class="image-card-body">
-                    <div class="image-title">{{ image.title }}</div>
-                    <div class="image-interpretation">{{ image.interpretation }}</div>
-                  </div>
-                </article>
+            <section class="diagnosis-direction-cell">
+              <span>主调理方向</span>
+              <strong><i>{{ mainSymptomGroup(item).primaryName.slice(0, 1) }}</i>{{ mainSymptomGroup(item).secondaryName }}</strong>
+              <small>附加症状</small>
+              <div>
+                <em v-for="symptom in mainSymptomGroup(item).symptoms.slice(0, 3)" :key="`${item.id}-${symptom}`">{{ symptom }}</em>
+                <em v-if="!mainSymptomGroup(item).symptoms.length">暂无</em>
               </div>
-            </aside>
+            </section>
+
+            <section class="diagnosis-plan-cell">
+              <span>方案周期</span>
+              <strong>{{ planDays(item) || "--" }}天调理</strong>
+              <span>方案总价</span>
+              <strong>{{ item.plan ? formatCurrency(planTotal(item)) : "--" }}</strong>
+            </section>
+
+            <section class="diagnosis-status-cell">
+              <span>状态</span>
+              <strong :class="recordStatusTone(item)">{{ recordStatusLabel(item) }}</strong>
+            </section>
+
+            <section class="diagnosis-card-actions">
+              <button type="button" @click.stop="selectRecord(item)">查看详情</button>
+              <button type="button" class="primary-action" @click.stop="showPlaceholderAction(`${statusActionLabel(item)}功能稍后接入`)">{{ statusActionLabel(item) }}</button>
+              <button type="button" @click.stop="selectRecord(item)">...</button>
+            </section>
+          </article>
+        </div>
+
+        <div v-else class="empty-box">当前还没有会员诊断记录，顾问提交辨证后会自动显示在这里。</div>
+
+        <PaginationBar
+          :page="pagination.page"
+          :page-size="pagination.pageSize"
+          :total-count="pagination.totalCount"
+          :total-pages="pagination.totalPages"
+          @change-page="changePage"
+          @change-page-size="changePageSize"
+        />
+      </main>
+
+      <aside class="diagnosis-detail-panel">
+        <template v-if="selectedRecord">
+          <section class="current-member-card">
+            <div class="panel-mini-title">
+              <span>当前选择</span>
+              <em>ID: {{ selectedRecord.sessionNo }}</em>
+            </div>
+            <div class="current-member-row">
+              <div class="member-avatar large">{{ selectedRecord.memberName.slice(0, 1) }}</div>
+              <div>
+                <h3>{{ selectedRecord.memberName }} <em v-if="memberAge(selectedRecord)">{{ selectedRecord.memberGender }} {{ memberAge(selectedRecord) }}</em></h3>
+                <p>{{ maskPhone(selectedRecord.memberPhone) }}</p>
+              </div>
+            </div>
+            <p>诊断时间：{{ formatDateTime(selectedRecord.updatedAt) }}</p>
+          </section>
+
+          <section class="side-card">
+            <div class="side-card-head">
+              <h4>图像资料</h4>
+              <span>共 {{ diagnosisImages(selectedRecord).length }} 张</span>
+            </div>
+            <div v-if="diagnosisImages(selectedRecord).length" class="side-image-grid">
+              <article v-for="image in diagnosisImages(selectedRecord).slice(0, 2)" :key="image.id">
+                <img :src="image.url" :alt="image.title" />
+                <span>{{ image.title }}</span>
+              </article>
+            </div>
+            <div v-else class="side-empty">暂无图像资料</div>
+          </section>
+
+          <section class="side-card plan-side-card">
+            <div class="side-card-head">
+              <h4>当前方案（{{ planDays(selectedRecord) || "--" }}天调理）</h4>
+              <span :class="recordStatusTone(selectedRecord)">{{ recordStatusLabel(selectedRecord) }}</span>
+            </div>
+            <div class="plan-side-grid">
+              <div>
+                <span>方案总价</span>
+                <strong>{{ selectedRecord.plan ? formatCurrency(planTotal(selectedRecord)) : "--" }}</strong>
+              </div>
+              <div>
+                <span>方案内容</span>
+                <p v-for="(item, index) in planItems(selectedRecord).slice(0, 3)" :key="item.id || item.Id || index">
+                  {{ item.productName || item.ProductName || `推荐产品 ${index + 1}` }} ×{{ item.quantity || item.Quantity || 1 }}
+                </p>
+                <p v-if="!planItems(selectedRecord).length">暂未生成方案</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="side-card progress-card">
+            <div class="side-card-head">
+              <h4>调理进度</h4>
+              <span>第 0 天 / 共 {{ planDays(selectedRecord) || "--" }} 天</span>
+            </div>
+            <div class="progress-dots">
+              <i class="active"></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+            <div class="progress-labels"><span>开始</span><span>结束</span></div>
+          </section>
+
+          <section class="side-card note-side-card">
+            <div class="side-card-head">
+              <h4>备注信息</h4>
+              <button type="button">编辑</button>
+            </div>
+            <p>{{ selectedRecord.consultantNotes || selectedRecord.otherIssues || "无备注信息" }}</p>
+          </section>
+
+          <div class="side-actions">
+            <button type="button" @click="showPlaceholderAction('增加反馈记录功能稍后接入')">▣ 增加反馈记录</button>
+            <button type="button" @click="showPlaceholderAction('打印健康档案功能稍后接入')">⇩ 打印健康档案</button>
           </div>
-        </article>
-      </div>
-
-      <div v-else class="empty-box">当前还没有会员诊断记录，顾问提交辨证后会自动显示在这里。</div>
-
-      <PaginationBar
-        :page="pagination.page"
-        :page-size="pagination.pageSize"
-        :total-count="pagination.totalCount"
-        :total-pages="pagination.totalPages"
-        @change-page="changePage"
-        @change-page-size="changePageSize"
-      />
+        </template>
+        <div v-else class="side-empty full">请选择一条诊断记录</div>
+      </aside>
     </section>
   </div>
 </template>
 
 <style scoped>
-.diagnosis-page {
+.diagnosis-modern-page {
   display: grid;
-  gap: 20px;
+  gap: 16px;
+  color: #281f19;
 }
 
-.toolbar-card,
-.panel-card {
-  border-radius: 28px;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  box-shadow: 0 20px 42px rgba(15, 23, 42, 0.08);
-  padding: 22px;
-}
-
-.toolbar-head,
-.panel-head,
-.diagnosis-top {
+.diagnosis-toolbar {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.panel-head {
-  margin-bottom: 16px;
-}
-
-.kicker {
-  font-size: 14px;
-  font-weight: 700;
-  color: #0f766e;
-  letter-spacing: 0.02em;
-}
-
-h2,
-h3 {
-  margin: 6px 0 0;
-  color: #0f172a;
-  line-height: 1.25;
-}
-
-h2 {
-  font-size: 30px;
-}
-
-h3 {
-  font-size: 26px;
-}
-
-.badge {
-  display: inline-flex;
+  justify-content: flex-end;
   align-items: center;
-  padding: 7px 12px;
-  border-radius: 999px;
+  gap: 16px;
+  min-height: 52px;
+}
+
+.diagnosis-search-box {
+  position: relative;
+  width: 290px;
+}
+
+.diagnosis-search-box input,
+.diagnosis-filter-row input,
+.diagnosis-filter-row select {
+  width: 100%;
+  height: 42px;
+  border: 1px solid #eadfd5;
+  border-radius: 7px;
+  padding: 0 36px 0 12px;
+  background: #fff;
+  color: #2a211b;
   font-size: 14px;
-  font-weight: 700;
 }
 
-.badge.soft {
-  background: #ecfeff;
-  color: #0f766e;
+.diagnosis-search-box span {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  color: #8a7b70;
 }
 
-.toolbar-row {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-input {
-  flex: 1;
-  min-width: 180px;
-  border: 1px solid #dbe2ea;
-  border-radius: 16px;
-  padding: 12px 14px;
-  background: #f8fafc;
-  color: #0f172a;
-  font-size: 15px;
-}
-
-button {
-  border: none;
-  border-radius: 16px;
-  padding: 12px 16px;
-  font-weight: 700;
+.plain-tool-button,
+.orange-tool-button,
+.reset-button,
+.query-button,
+.diagnosis-card-actions button,
+.side-actions button {
+  height: 42px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 18px;
+  font-size: 14px;
+  font-weight: 900;
   cursor: pointer;
-  font-size: 15px;
 }
 
-.primary {
-  background: linear-gradient(135deg, #10b981, #0f766e);
-  color: #ffffff;
+.plain-tool-button,
+.reset-button {
+  border: 1px solid #eadfd5;
+  background: #fff;
+  color: #46392f;
 }
 
-.feedback {
-  margin-top: 14px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: #ecfdf5;
-  color: #047857;
-  font-weight: 700;
-  font-size: 15px;
+.orange-tool-button,
+.query-button,
+.diagnosis-card-actions .primary-action {
+  background: linear-gradient(135deg, #ff7a2b, #f45116);
+  color: #fff;
+  box-shadow: 0 8px 16px rgba(244, 81, 22, 0.18);
 }
 
-.diagnosis-list {
+.admin-mini-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-mini-profile span,
+.member-avatar {
   display: grid;
-  gap: 14px;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ffe1cc, #bd7c3b);
+  color: #7a350c;
+  font-weight: 900;
 }
 
-.diagnosis-row {
+.diagnosis-workbench {
   display: grid;
-  gap: 16px;
-  padding: 18px;
-  border-radius: 22px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
-}
-
-.member-name {
-  font-weight: 800;
-  color: #0f172a;
-  font-size: 24px;
-  line-height: 1.25;
-}
-
-.member-meta {
-  margin-top: 4px;
-  color: #64748b;
-  font-size: 15px;
-}
-
-.diagnosis-time {
-  font-size: 14px;
-  font-weight: 700;
-  color: #0f766e;
-}
-
-.diagnosis-content {
-  display: grid;
-  grid-template-columns: minmax(260px, 0.78fr) minmax(0, 1.42fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 430px;
+  gap: 18px;
   align-items: start;
 }
 
-.diagnosis-main,
-.image-section,
-.symptom-group,
-.image-card {
-  border-radius: 18px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
+.diagnosis-list-panel,
+.diagnosis-detail-panel,
+.side-card,
+.current-member-card {
+  border: 1px solid #f0e2d5;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(84, 55, 34, 0.06);
 }
 
-.diagnosis-main,
-.image-section {
-  padding: 14px;
+.diagnosis-status-tabs {
+  display: flex;
+  gap: 46px;
+  height: 64px;
+  padding: 0 28px;
+  align-items: center;
+  border-bottom: 1px solid #f0e7df;
 }
 
-.diagnosis-main {
+.diagnosis-status-tabs button {
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: #6b5b50;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.diagnosis-status-tabs button.active {
+  color: #ff5a1f;
+}
+
+.diagnosis-status-tabs button.active::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -22px;
+  left: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: #ff5a1f;
+}
+
+.diagnosis-filter-row {
+  display: grid;
+  grid-template-columns: 260px 180px 160px minmax(200px, 1fr) 78px 82px;
+  gap: 14px;
+  padding: 18px 28px 20px;
+  align-items: center;
+}
+
+.diagnosis-filter-row label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  color: #8b7b70;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.diagnosis-filter-row .date-range {
+  grid-template-columns: auto 1fr auto 1fr;
+}
+
+.diagnosis-filter-row i {
+  color: #a99b91;
+  font-style: normal;
+}
+
+.diagnosis-feedback {
+  margin: 0 28px 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #c2410c;
+  font-weight: 800;
+}
+
+.diagnosis-record-list {
   display: grid;
   gap: 12px;
+  padding: 0 0 12px;
 }
 
-.diagnosis-groups {
+.diagnosis-record-card {
   display: grid;
-  gap: 12px;
+  grid-template-columns: 1.35fr 1.25fr 0.78fr 0.6fr 112px;
+  gap: 18px;
+  align-items: center;
+  min-height: 146px;
+  margin: 0 0;
+  padding: 20px 28px;
+  border-top: 1px solid #f0e7df;
+  background: #fff;
+  cursor: pointer;
 }
 
-.symptom-group {
+.diagnosis-record-card.selected {
+  margin: 0 12px;
+  border: 1px solid #ffbc7c;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px rgba(255, 112, 30, 0.08);
+}
+
+.diagnosis-member-cell {
   display: grid;
-  gap: 10px;
-  padding: 14px;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
 }
 
-.symptom-group-head,
-.symptom-group-body {
+.diagnosis-member-cell h3,
+.current-member-row h3 {
+  margin: 0 0 8px;
+  color: #2a211b;
+  font-size: 17px;
+}
+
+.diagnosis-member-cell h3 em,
+.current-member-row h3 em {
+  margin-left: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ffe6e8;
+  color: #e65768;
+  font-size: 12px;
+  font-style: normal;
+}
+
+.diagnosis-member-cell p,
+.diagnosis-direction-cell span,
+.diagnosis-direction-cell small,
+.diagnosis-plan-cell span,
+.current-member-card p,
+.side-card span,
+.side-card p {
+  margin: 0 0 7px;
+  color: #74665b;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.diagnosis-direction-cell,
+.diagnosis-plan-cell,
+.diagnosis-status-cell {
+  border-left: 1px solid #f0e7df;
+  padding-left: 20px;
+}
+
+.diagnosis-direction-cell strong,
+.diagnosis-plan-cell strong {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-}
-
-.group-label,
-.diagnosis-label {
+  margin-bottom: 10px;
+  color: #241c17;
   font-size: 15px;
-  font-weight: 700;
-  color: #64748b;
 }
 
-.image-section {
+.diagnosis-direction-cell strong i {
   display: grid;
-  gap: 12px;
-  min-height: 100%;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #dcfce7;
+  color: #15803d;
+  font-style: normal;
 }
 
-.image-grid {
+.diagnosis-direction-cell div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.diagnosis-direction-cell em {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: #f8f2ed;
+  color: #7a5945;
+  font-size: 12px;
+  font-style: normal;
+}
+
+.diagnosis-status-cell strong,
+.side-card-head > span {
+  display: inline-flex;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.diagnosis-status-cell strong.pending_pay,
+.side-card-head > span.pending_pay { background: #fff2d8; color: #ff6a00; }
+.diagnosis-status-cell strong.in_progress,
+.side-card-head > span.in_progress { background: #dcfce7; color: #16a34a; }
+.diagnosis-status-cell strong.completed,
+.side-card-head > span.completed { background: #e8f7ed; color: #15803d; }
+.diagnosis-status-cell strong.no_plan,
+.side-card-head > span.no_plan { background: #fff0e8; color: #ff5a1f; }
+.diagnosis-status-cell strong.cancelled,
+.side-card-head > span.cancelled { background: #f3f4f6; color: #6b7280; }
+
+.diagnosis-card-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.diagnosis-card-actions button {
+  border: 1px solid #eadfd5;
+  background: #fff;
+  color: #302720;
+  box-shadow: none;
+}
+
+.diagnosis-detail-panel {
+  position: sticky;
+  top: 18px;
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.current-member-card,
+.side-card {
+  padding: 16px;
+  box-shadow: none;
+}
+
+.panel-mini-title,
+.side-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.panel-mini-title span,
+.side-card h4 {
+  margin: 0;
+  color: #4b3628;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.panel-mini-title em {
+  color: #8b7b70;
+  font-size: 13px;
+  font-style: normal;
+}
+
+.current-member-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.member-avatar.large {
+  width: 54px;
+  height: 54px;
+  font-size: 20px;
+}
+
+.side-image-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
-.image-card {
+.side-image-grid article {
   overflow: hidden;
+  border: 1px solid #f0e2d5;
+  border-radius: 8px;
+  background: #fff;
 }
 
-.image-frame {
-  aspect-ratio: 4 / 3;
-  background: linear-gradient(135deg, #e2e8f0, #f8fafc);
-}
-
-.image-frame img {
+.side-image-grid img {
   display: block;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 1 / 0.9;
   object-fit: cover;
 }
 
-.image-card-body {
+.side-image-grid span {
+  display: block;
+  padding: 8px;
+  text-align: center;
+}
+
+.side-empty {
   display: grid;
-  gap: 6px;
-  padding: 12px;
+  place-items: center;
+  min-height: 112px;
+  border: 1px dashed #e8d9cc;
+  border-radius: 10px;
+  color: #8b7b70;
 }
 
-.image-title {
-  font-size: 16px;
-  font-weight: 800;
-  color: #0f172a;
-  line-height: 1.35;
+.side-empty.full {
+  min-height: 320px;
 }
 
-.image-interpretation {
-  font-size: 15px;
-  line-height: 1.6;
-  color: #475569;
+.plan-side-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 14px;
 }
 
-.diagnosis-chip-list {
+.plan-side-grid strong {
+  display: block;
+  margin-top: 8px;
+  color: #241c17;
+}
+
+.progress-dots {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  justify-content: space-between;
+  padding: 14px 0;
 }
 
-.diagnosis-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 38px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: #ecfeff;
-  color: #0f766e;
-  font-size: 14px;
-  font-weight: 700;
+.progress-dots i {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #d8d3ce;
+  border-radius: 50%;
 }
 
-.diagnosis-chip.accent {
-  background: #dcfce7;
-  color: #166534;
+.progress-dots i.active {
+  border-color: #ff6a00;
 }
 
-.diagnosis-chip.primary {
-  background: #dbeafe;
-  color: #1d4ed8;
-}
-
-.diagnosis-chip.soft {
-  background: #ffffff;
-  color: #475569;
-  border: 1px solid #e2e8f0;
-}
-
-.plan-block {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border-radius: 18px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-}
-
-.plan-block-head,
-.plan-status-list,
-.plan-product-meta {
+.progress-labels,
+.side-actions {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.plan-block-head {
   justify-content: space-between;
+  gap: 14px;
 }
 
-.plan-block-body,
-.plan-product-list,
-.plan-metrics {
-  display: grid;
-  gap: 10px;
+.side-card-head button {
+  border: 0;
+  background: transparent;
+  color: #8b7b70;
 }
 
-.plan-metrics {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.side-actions button {
+  flex: 1;
+  border: 1px solid #eadfd5;
+  background: #fff;
+  color: #4b3628;
 }
 
-.plan-metric,
-.plan-product-item {
-  display: grid;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
-}
-
-.plan-metric span,
-.plan-product-meta span,
-.plan-precautions {
-  font-size: 14px;
-  color: #64748b;
-}
-
-.plan-metric strong,
-.plan-product-name,
-.plan-product-meta strong {
-  color: #0f172a;
-  font-size: 16px;
-  font-weight: 800;
-}
-
-.plan-product-meta {
-  justify-content: space-between;
-}
-
-.plan-empty {
-  margin-top: 0;
-}
-
-.diagnosis-note,
 .empty-box {
-  padding: 14px;
-  border-radius: 16px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  color: #475569;
-  line-height: 1.7;
-  font-size: 15px;
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+  color: #8a7b70;
 }
 
-@media (max-width: 1280px) {
-  .diagnosis-content {
+@media (max-width: 1480px) {
+  .diagnosis-workbench {
     grid-template-columns: 1fr;
   }
 
-  .image-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
-  .toolbar-row,
-  .diagnosis-top {
-    flex-direction: column;
-    align-items: stretch;
+  .diagnosis-detail-panel {
+    position: static;
   }
 
-  .image-grid {
-    grid-template-columns: 1fr;
+  .diagnosis-filter-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 </style>

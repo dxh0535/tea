@@ -14,10 +14,14 @@ export default {
 </script>
 
 <template>
-<div class="phone-shell">
-  <section class="record-page-card">
+<div class="phone-shell record-detail-shell">
+  <section class="record-page-card record-detail-page-card">
     <div class="page-head">
-      <div><div class="eyebrow">调理记录详情</div></div>
+      <div>
+        <div class="eyebrow">调理记录详情</div>
+        <h1>方案与订单详情</h1>
+        <p>查看健康评估、食疗方案与支付明细</p>
+      </div>
       <button class="ghost small" @click="navigate('/records')">返回记录列表</button>
     </div>
 
@@ -95,6 +99,7 @@ export default {
           <div v-if="selectedHistoryRecord.paymentStatus === 'pending'" class="wallet-payment-panel">
             <div class="payment-method-title">支付方式</div>
             <button
+              v-if="walletPaymentEnabled"
               class="payment-method-row wallet"
               :class="{ selected: walletPaymentSelected }"
               type="button"
@@ -114,7 +119,7 @@ export default {
                 <em>需在线支付 {{ formatCurrency(pendingPaymentExternalAmount) }}</em>
               </span>
             </div>
-            <p class="wallet-page-tip">余额不足时，将自动组合在线支付。</p>
+            <p v-if="walletPaymentEnabled" class="wallet-page-tip">余额不足时，将自动组合在线支付。</p>
           </div>
 
           <button v-if="selectedHistoryRecord.paymentStatus === 'pending'" class="primary wide pay-button" :disabled="busy" @click="pay">立即支付</button>

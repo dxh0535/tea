@@ -2,4 +2,9 @@ bin/
 obj/
 node_modules/
 dist/
+.tmp-build/
+.tmpbuild/
 storage/assets/
+logs/
+tools/logs/*.log
+*.log

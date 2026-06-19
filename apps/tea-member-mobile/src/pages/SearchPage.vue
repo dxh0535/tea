@@ -66,28 +66,6 @@ export default {
             </div>
           </div>
         </div>
-
-        <div class="search-plan-box search-plan-tea-box">
-          <div class="search-plan-head">
-            <strong>相关茶饮方案</strong>
-          </div>
-          <div v-if="item.relatedProducts.length" class="search-detail-product-list search-result-product-list">
-            <article v-for="product in item.relatedProducts" :key="product.id" class="tea-plan-card">
-              <div class="tea-plan-main">
-                <div class="tea-plan-name">
-                  <strong>{{ product.name }}</strong>
-                </div>
-                <div class="tea-plan-meta">
-                  <span>调理周期：默认 {{ product.defaultDays || 15 }} 天</span>
-                  <span>累计售出 {{ Number(product.salesCount || 0) }} 包</span>
-                </div>
-                <div class="tea-plan-price">{{ formatCurrency(product.dailyPrice ?? product.price) }}/天</div>
-              </div>
-              <div class="tea-plan-sales">总价：{{ formatCurrency(product.totalPrice || Number(product.dailyPrice || product.price || 0) * Number(product.defaultDays || 15)) }}</div>
-            </article>
-          </div>
-          <p v-else>暂无对应调理方案，可先咨询食疗师。</p>
-        </div>
       </article>
 
       <div v-if="searchResults.pagination.totalPages > 1" class="search-pagination">

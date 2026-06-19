@@ -1,4 +1,6 @@
 <script>
+import { computed } from "vue";
+
 export default {
   name: "SearchResultPage",
   props: {
@@ -8,145 +10,159 @@ export default {
     }
   },
   setup(props) {
-    return props.ctx;
+    const detail = computed(() => props.ctx.selectedSearchDetail?.value || props.ctx.selectedSearchDetail || null);
+    const solutions = computed(() => props.ctx.selectedSearchProducts?.value || props.ctx.selectedSearchProducts || []);
+    const selectedDays = computed(() => Number(props.ctx.selectedSearchCycleDays?.value || props.ctx.selectedSearchCycleDays || 20) || 20);
+
+    const commonSymptoms = computed(() => detail.value?.matchedCommonSymptoms || []);
+    const extraSymptoms = computed(() => detail.value?.matchedExtraSymptoms || []);
+    const showcaseSymptoms = computed(() => {
+      const merged = [
+        ...commonSymptoms.value.map((item) => ({ ...item, group: "common" })),
+        ...extraSymptoms.value.map((item) => ({ ...item, group: "extra" }))
+      ];
+      return merged.slice(0, 8);
+    });
+
+    const bannerTitle = computed(() => detail.value?.secondaryCategoryName || "调理方案");
+    const bannerHeadline = computed(() => {
+      const title = bannerTitle.value || "调理方案";
+      return title.includes("方案") ? title : `${title}调理方案`;
+    });
+    const bannerPlanTitle = computed(() => `${selectedDays.value}天清调计划`);
+    const bannerDescription = computed(() => {
+      const symptomNames = showcaseSymptoms.value.slice(0, 4).map((item) => item.name).filter(Boolean);
+      if (symptomNames.length) return `${symptomNames.join("、")}，从调理开始。`;
+      return detail.value?.secondaryDescription || detail.value?.primaryDescription || "根据当前状态，为您匹配适合的调理方向。";
+    });
+
+    function solutionTags(solution) {
+      const tags = solution.tags?.length ? solution.tags : [`${solution.days}天`];
+      return tags.filter(Boolean).slice(0, 3);
+    }
+
+    function solutionBadge(solution, index) {
+      if (solution.tags?.length) return solution.tags[0];
+      return index === 0 ? "推荐方案" : "匹配方案";
+    }
+
+    function symptomIconClass(index, group) {
+      const tones = group === "common"
+        ? ["fire", "moon", "face", "mouth"]
+        : ["leaf", "stomach", "sleep", "spark"];
+      return tones[index % tones.length];
+    }
+
+    function startPlan() {
+      props.ctx.startOnlineChatFromSearch?.(detail.value);
+    }
+
+    function openTeaProduct(solution) {
+      const productId = solution?.productId || solution?.ProductId || "";
+      const solutionId = solution?.id || solution?.Id || "";
+      if (!productId || !solutionId) return;
+      props.ctx.navigate?.(`/tea-products/${productId}?solutionId=${solutionId}`);
+    }
+
+    return {
+      ...props.ctx,
+      bannerDescription,
+      bannerHeadline,
+      bannerPlanTitle,
+      bannerTitle,
+      commonSymptoms,
+      detail,
+      extraSymptoms,
+      openTeaProduct,
+      solutionBadge,
+      solutionTags,
+      solutions,
+      selectedDays,
+      showcaseSymptoms,
+      startPlan,
+      symptomIconClass
+    };
   }
 };
 </script>
 
 <template>
-<div class="phone-shell search-page-shell">
-  <section class="record-page-card search-page-card">
-    <div class="page-head search-page-head">
-      <div>
-        <div class="eyebrow">调理方向详情</div>
-        <h2>{{ selectedSearchDetail?.secondaryCategoryName || "暂无详情" }}</h2>
+<div class="phone-shell search-result-redesign-shell">
+  <template v-if="detail">
+    <section class="plan-banner-card">
+      <div class="plan-banner-copy">
+        <h1>{{ bannerHeadline }}</h1>
       </div>
-      <button class="ghost small" @click="navigate('/search')">返回搜索</button>
-    </div>
+      <div class="plan-banner-visual" aria-hidden="true">
+        <img v-if="detail.secondaryLogoImageUrl" :src="detail.secondaryLogoImageUrl" :alt="bannerTitle" />
+        <template v-else>
+          <span class="plan-organ-symbol">{{ detail.primaryCategoryName?.slice(0, 1) || "养" }}</span>
+          <strong>{{ detail.primaryCategoryName?.replace('调理', '').slice(0, 1) || "养" }}</strong>
+        </template>
+      </div>
+    </section>
 
-    <template v-if="selectedSearchDetail">
-      <section class="search-detail-hero">
-        <span>{{ selectedSearchDetail.primaryCategoryName }}</span>
-        <h3>{{ selectedSearchDetail.secondaryCategoryName }}</h3>
-        <p>{{ selectedSearchDetail.secondaryDescription || selectedSearchDetail.primaryDescription || "暂无一句话描述。" }}</p>
-      </section>
-
-      <section v-if="selectedSearchDetail.tongueImageUrl || selectedSearchDetail.tongueDescription" class="search-detail-card">
-        <div class="section-head"><div class="eyebrow">舌象提醒</div></div>
-        <img v-if="selectedSearchDetail.tongueImageUrl" :src="selectedSearchDetail.tongueImageUrl" alt="舌象参考" class="search-tongue-image" />
-        <p>{{ selectedSearchDetail.tongueDescription || "暂无舌象描述。" }}</p>
-      </section>
-
-      <section class="search-detail-card">
-        <div class="section-head"><div class="eyebrow">常见症状</div></div>
-        <div v-if="selectedSearchDetail.matchedCommonSymptoms.length" class="search-chip-row detail">
-          <span v-for="symptom in selectedSearchDetail.matchedCommonSymptoms" :key="symptom.id">{{ symptom.name }}</span>
+    <section class="plan-symptom-panel">
+      <div v-if="commonSymptoms.length" class="plan-symptom-group">
+        <strong>常见症状</strong>
+        <div>
+          <span v-for="symptom in commonSymptoms" :key="`common-${symptom.id || symptom.name}`">{{ symptom.name }}</span>
         </div>
-        <p v-else>暂无常见症状提醒。</p>
-      </section>
-
-      <section class="search-detail-card">
-        <div class="section-head"><div class="eyebrow">附加症状</div></div>
-        <div v-if="selectedSearchDetail.matchedExtraSymptoms.length" class="search-chip-row detail extra">
-          <span v-for="symptom in selectedSearchDetail.matchedExtraSymptoms" :key="symptom.id">{{ symptom.name }}</span>
+      </div>
+      <div v-if="extraSymptoms.length" class="plan-symptom-group extra">
+        <strong>附加症状</strong>
+        <div>
+          <span v-for="symptom in extraSymptoms" :key="`extra-${symptom.id || symptom.name}`">{{ symptom.name }}</span>
         </div>
-        <p v-else>暂无附加症状配置。</p>
-      </section>
+      </div>
+    </section>
 
-      <section v-if="false && selectedSearchDetail.customerFeedbacks?.length" class="search-detail-card customer-feedback-section">
-        <div class="section-head">
-          <div>
-            <div class="eyebrow">同类调理反馈</div>
-            <h3>这些用户也在调理这个方向</h3>
-            <p>精选内容已做隐私脱敏，仅展示调理方向和反馈感受。</p>
+    <section class="plan-product-section">
+      <div class="plan-section-head">
+        <div>
+          <h2>为你推荐</h2>
+          <p>按{{ bannerTitle }}常见程度配置</p>
+        </div>
+        <button type="button" @click="startPlan">全部方案 ›</button>
+      </div>
+
+      <div v-if="searchDetailProductsLoading" class="empty-box section-empty">正在匹配茶饮方案...</div>
+      <div v-else-if="solutions.length" class="plan-product-list">
+        <article v-for="(solution, index) in solutions" :key="solution.id" class="plan-product-card">
+          <div class="plan-product-image">
+            <img v-if="solution.imageUrl" :src="solution.imageUrl" :alt="solution.name" />
+            <span v-else>{{ solution.name?.slice(0, 1) || "茶" }}</span>
           </div>
-        </div>
-        <div class="customer-feedback-list">
-          <article
-            v-for="item in selectedSearchDetail.customerFeedbacks"
-            :key="item.id"
-            class="customer-feedback-card"
-            @click="openCustomerFeedbackDetail(item.id)"
-          >
-            <div class="customer-feedback-copy">
-              <div class="feedback-user-line">
-                <span class="feedback-user">{{ item.anonymousName }}</span>
-                <span v-if="item.ageRange" class="feedback-meta-pill">{{ item.ageRange }}</span>
-                <span class="feedback-meta-pill">{{ item.cycleText || "周期未填" }}</span>
-                <span v-if="item.hasVideo" class="feedback-meta-pill video">含视频反馈</span>
-              </div>
-              <h4>{{ item.title }}</h4>
-              <p class="feedback-direction">调理方向：{{ item.primaryCategoryName }} / {{ item.secondaryCategoryName }}</p>
+          <div class="plan-product-copy">
+            <div class="plan-product-title">
+              <h3>{{ solution.name }}</h3>
+              <em>{{ solutionBadge(solution, index) }}</em>
             </div>
-
-            <div
-              v-if="item.commonSymptoms?.length || item.extraSymptoms?.length"
-              class="feedback-symptom-groups"
-            >
-              <div v-if="item.commonSymptoms?.length" class="feedback-symptom-group">
-                <strong>常见症状</strong>
-                <div class="feedback-tags">
-                  <span v-for="symptom in item.commonSymptoms.slice(0, 6)" :key="`feedback-common-${item.id}-${symptom}`">{{ symptom }}</span>
-                  <span v-if="item.commonSymptoms.length > 6">+{{ item.commonSymptoms.length - 6 }}</span>
-                </div>
-              </div>
-              <div v-if="item.extraSymptoms?.length" class="feedback-symptom-group">
-                <strong>附加症状</strong>
-                <div class="feedback-tags extra">
-                  <span v-for="symptom in item.extraSymptoms.slice(0, 6)" :key="`feedback-extra-${item.id}-${symptom}`">{{ symptom }}</span>
-                  <span v-if="item.extraSymptoms.length > 6">+{{ item.extraSymptoms.length - 6 }}</span>
-                </div>
-              </div>
+            <p>{{ solution.description || `${bannerTitle}定制茶饮方案` }}</p>
+            <div class="plan-product-tags">
+              <span v-for="tag in solutionTags(solution)" :key="tag">{{ tag }}</span>
+              <span>{{ solution.days }}天</span>
             </div>
-
-            <div v-if="item.coverImageUrl" class="customer-feedback-media-grid">
-              <img :src="item.coverImageUrl" alt="客户反馈脱敏图片" />
+            <div class="plan-product-bottom">
+              <strong>{{ formatCurrency(solution.price) }}</strong>
+              <button type="button" @click="openTeaProduct(solution)">立即购买</button>
             </div>
-
-            <div class="feedback-card-actions">
-              <button class="ghost small" @click.stop="openCustomerFeedbackDetail(item.id)">查看详情</button>
-              <button class="primary small" @click.stop="startConsultationFromSearch(selectedSearchDetail)">我也想咨询</button>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section class="search-detail-card">
-        <div class="section-head"><div class="eyebrow">相关茶饮方案</div></div>
-        <div v-if="selectedSearchDetail.relatedProducts.length" class="search-detail-product-list">
-          <article v-for="product in selectedSearchDetail.relatedProducts" :key="product.id" class="tea-plan-card">
-            <div class="tea-plan-main">
-              <div class="tea-plan-name">
-                <strong>{{ product.name }}</strong>
-              </div>
-              <div class="tea-plan-meta">
-                <span>调理周期：默认 {{ product.defaultDays || 15 }} 天</span>
-                <span>累计售出 {{ Number(product.salesCount || 0) }} 包</span>
-              </div>
-              <div class="tea-plan-price">{{ formatCurrency(product.dailyPrice ?? product.price) }}/天</div>
-            </div>
-            <div class="tea-plan-sales">总价：{{ formatCurrency(product.totalPrice || Number(product.dailyPrice || product.price || 0) * Number(product.defaultDays || 15)) }}</div>
-          </article>
-        </div>
-        <p v-else>暂无匹配茶饮方案，可先发起在线咨询。</p>
-      </section>
-
-      <div class="search-action-stack">
-        <button
-          v-if="selectedSearchDetail.relatedProducts.length"
-          class="primary wide search-buy-button"
-          :disabled="busy"
-          @click="startTeaProductPurchaseFromSearch(selectedSearchDetail)"
-        >
-          {{ busy ? "正在创建订单..." : "去购买" }}
-        </button>
-        <button class="primary wide search-consult-button" @click="startOnlineChatFromSearch(selectedSearchDetail)">
-          一人一方 茶饮定制
-        </button>
+          </div>
+        </article>
       </div>
-    </template>
+      <div v-else class="empty-box section-empty">暂无匹配茶饮方案，可先发起在线咨询。</div>
+    </section>
 
-    <div v-else class="empty-box section-empty">未找到该调理方向，建议返回搜索重新查看。</div>
+    <section class="plan-service-strip">
+      <div><span>盾</span><strong>正品保证</strong><em>药食同源</em></div>
+      <div><span>叶</span><strong>天然草本</strong><em>温和调理</em></div>
+      <div><span>车</span><strong>快速发货</strong><em>及时配送</em></div>
+      <div><span>服</span><strong>专业服务</strong><em>一对一指导</em></div>
+    </section>
+  </template>
+
+  <section v-else class="record-page-card">
+    <div class="empty-box section-empty">未找到该调理方向，建议返回搜索重新查看。</div>
   </section>
 </div>
 </template>

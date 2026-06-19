@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#fffaf0"/><stop offset="1" stop-color="#dfad79"/></linearGradient></defs>
+  <rect width="960" height="540" rx="38" fill="url(#g)"/>
+  <rect x="286" y="128" width="388" height="296" rx="34" fill="#fff8eb" stroke="#a56b3e" stroke-width="12"/>
+  <path d="M362 214h236M362 284h236M362 354h156" stroke="#d86b2a" stroke-width="22" stroke-linecap="round"/>
+  <circle cx="312" cy="212" r="18" fill="#6fb56b"/>
+  <circle cx="312" cy="282" r="18" fill="#6fb56b"/>
+  <circle cx="312" cy="352" r="18" fill="#6fb56b"/>
+  <text x="72" y="112" fill="#63361f" font-family="Microsoft YaHei, sans-serif" font-size="54" font-weight="800">7天调理专题</text>
+  <text x="76" y="168" fill="#81583c" font-family="Microsoft YaHei, sans-serif" font-size="26">从作息到茶饮的连续学习</text>
+</svg>

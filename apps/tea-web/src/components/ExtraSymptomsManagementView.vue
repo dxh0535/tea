@@ -1,6 +1,7 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { apiUrl } from "../lib/api";
+import RichTextEditor from "./RichTextEditor.vue";
 
 const loading = ref(false);
 const saving = ref(false);
@@ -17,6 +18,7 @@ const primaryForm = reactive({
   description: "",
   logoImageUrl: "",
   homeGroup: "common_disease",
+  homeSectionId: "home-section-common",
   functionDescriptionEnabled: false,
   functionDescriptionHtml: "",
   active: true
@@ -24,11 +26,10 @@ const primaryForm = reactive({
 
 const primaryHomeGroups = [
   { value: "viscera", label: "五脏六腑" },
-  { value: "common_disease", label: "常见病症" }
+  { value: "common_disease", label: "常见病症" },
+  { value: "nodule_polyp", label: "结节息肉" }
 ];
 
-const functionDescriptionEditor = ref(null);
-const selectedFunctionFontSize = ref("16px");
 const functionFontSizes = ["14px", "16px", "18px", "20px", "24px"];
 
 const primaryDialog = reactive({
@@ -41,8 +42,10 @@ const secondaryForm = reactive({
   name: "",
   sortOrder: "",
   description: "",
+  logoImageUrl: "",
   tongueImageUrl: "",
   tongueDescription: "",
+  tongueImageIsUniqueDiagnosis: false,
   active: true
 });
 
@@ -57,6 +60,7 @@ const commonForm = reactive({
   name: "",
   sortOrder: "",
   remark: "",
+  isUniqueDiagnosis: false,
   active: true
 });
 
@@ -75,6 +79,24 @@ const symptomForm = reactive({
 });
 
 const symptomDialog = reactive({
+  open: false,
+  mode: "create"
+});
+
+const solutionForm = reactive({
+  id: "",
+  productId: "",
+  imageUrl: "",
+  name: "",
+  description: "",
+  days: "",
+  price: "",
+  tagsText: "",
+  sortOrder: "",
+  active: true
+});
+
+const solutionDialog = reactive({
   open: false,
   mode: "create"
 });
@@ -103,6 +125,10 @@ function clearFeedback() {
   feedback.value = "";
 }
 
+function formatCurrency(value) {
+  return `¥${Number(value || 0).toFixed(2)}`;
+}
+
 function normalizeCategories(rawCategories) {
   return (rawCategories || []).map((category) => ({
     id: category.id || category.Id,
@@ -111,6 +137,7 @@ function normalizeCategories(rawCategories) {
     description: category.description || category.Description || "",
     logoImageUrl: category.logoImageUrl || category.LogoImageUrl || "",
     homeGroup: normalizePrimaryHomeGroup(category.homeGroup || category.HomeGroup),
+    homeSectionId: category.homeSectionId || category.HomeSectionId || "",
     functionDescriptionEnabled: typeof (category.functionDescriptionEnabled ?? category.FunctionDescriptionEnabled) === "boolean"
       ? (category.functionDescriptionEnabled ?? category.FunctionDescriptionEnabled)
       : false,
@@ -121,8 +148,10 @@ function normalizeCategories(rawCategories) {
       name: child.name || child.Name,
       sortOrder: Number(child.sortOrder || child.SortOrder || 0),
       description: child.description || child.Description || "",
+      logoImageUrl: child.logoImageUrl || child.LogoImageUrl || "",
       tongueImageUrl: child.tongueImageUrl || child.TongueImageUrl || "",
       tongueDescription: child.tongueDescription || child.TongueDescription || "",
+      tongueImageIsUniqueDiagnosis: Boolean(child.tongueImageIsUniqueDiagnosis ?? child.TongueImageIsUniqueDiagnosis),
       active: typeof (child.active ?? child.Active) === "boolean" ? (child.active ?? child.Active) : true,
       commonSymptoms: (child.commonSymptoms || child.CommonSymptoms || []).map((symptom) => ({
         id: symptom.id || symptom.Id,
@@ -130,7 +159,8 @@ function normalizeCategories(rawCategories) {
         name: symptom.name || symptom.Name,
         active: typeof (symptom.active ?? symptom.Active) === "boolean" ? (symptom.active ?? symptom.Active) : true,
         sortOrder: Number(symptom.sortOrder || symptom.SortOrder || 0),
-        remark: symptom.remark || symptom.Remark || ""
+        remark: symptom.remark || symptom.Remark || "",
+        isUniqueDiagnosis: Boolean(symptom.isUniqueDiagnosis ?? symptom.IsUniqueDiagnosis)
       })),
       extraSymptoms: (child.extraSymptoms || child.ExtraSymptoms || []).map((symptom) => ({
         id: symptom.id || symptom.Id,
@@ -139,21 +169,69 @@ function normalizeCategories(rawCategories) {
         active: typeof (symptom.active ?? symptom.Active) === "boolean" ? (symptom.active ?? symptom.Active) : true,
         sortOrder: Number(symptom.sortOrder || symptom.SortOrder || 0),
         remark: symptom.remark || symptom.Remark || ""
+      })),
+      teaSolutions: (child.teaSolutions || child.TeaSolutions || []).map((solution) => ({
+        id: solution.id || solution.Id,
+        secondaryCategoryId: solution.secondaryCategoryId || solution.SecondaryCategoryId,
+        productId: solution.productId || solution.ProductId,
+        imageUrl: solution.imageUrl || solution.ImageUrl || "",
+        name: solution.name || solution.Name || "",
+        description: solution.description || solution.Description || "",
+        days: Number(solution.days ?? solution.Days ?? 0),
+        price: Number(solution.price ?? solution.Price ?? 0),
+        tags: solution.tags || solution.Tags || [],
+        sortOrder: Number(solution.sortOrder ?? solution.SortOrder ?? 0),
+        active: typeof (solution.active ?? solution.Active) === "boolean" ? (solution.active ?? solution.Active) : true
       }))
     }))
   }));
 }
 
+function normalizeHomeCategorySections(rawSections) {
+  return (rawSections || []).map((section) => ({
+    id: section.id || section.Id || "",
+    code: section.code || section.Code || "",
+    title: section.title || section.Title || "",
+    subtitle: section.subtitle || section.Subtitle || "",
+    moreLabel: section.moreLabel || section.MoreLabel || "查看更多",
+    routeType: section.routeType || section.RouteType || "search",
+    sortOrder: Number(section.sortOrder || section.SortOrder || 0),
+    active: typeof (section.active ?? section.Active) === "boolean" ? (section.active ?? section.Active) : true
+  })).filter((section) => section.id);
+}
+
+function normalizeTeaProductOptions(options) {
+  return (options || []).map((item) => ({
+    id: item.id || item.Id,
+    name: item.name || item.Name || "",
+    price: Number(item.price ?? item.Price ?? 0),
+    primaryCategoryId: item.primaryCategoryId || item.PrimaryCategoryId || "",
+    secondaryCategoryId: item.secondaryCategoryId || item.SecondaryCategoryId || ""
+  })).filter((item) => item.id);
+}
+
+function resolveLogoImageUrl(value) {
+  if (!value) return "";
+  if (/^(https?:|data:)/i.test(value)) return value;
+  return apiUrl(value);
+}
+
 function normalizePrimaryHomeGroup(value) {
-  return value === "viscera" ? "viscera" : "common_disease";
+  if (value === "viscera" || value === "common_disease" || value === "nodule_polyp") return value;
+  return "common_disease";
 }
 
 function primaryHomeGroupLabel(value) {
   return primaryHomeGroups.find((item) => item.value === normalizePrimaryHomeGroup(value))?.label || "常见病症";
 }
 
+function homeSectionLabel(value, fallbackHomeGroup) {
+  return homeCategorySections.value.find((item) => item.id === value)?.title || primaryHomeGroupLabel(fallbackHomeGroup);
+}
+
 const categories = computed(() => managementData.value.categories || []);
-const anyDialogOpen = computed(() => primaryDialog.open || secondaryDialog.open || commonDialog.open || symptomDialog.open);
+const homeCategorySections = computed(() => managementData.value.homeCategorySections || []);
+const anyDialogOpen = computed(() => primaryDialog.open || secondaryDialog.open || commonDialog.open || symptomDialog.open || solutionDialog.open);
 
 const selectedPrimary = computed(() => {
   return categories.value.find((item) => item.id === selectedPrimaryId.value) || categories.value[0] || null;
@@ -167,6 +245,9 @@ const selectedSecondary = computed(() => {
 
 const commonSymptoms = computed(() => selectedSecondary.value?.commonSymptoms || []);
 const extraSymptoms = computed(() => selectedSecondary.value?.extraSymptoms || []);
+const teaSolutions = computed(() => selectedSecondary.value?.teaSolutions || []);
+const teaProductOptions = computed(() => (managementData.value.teaProductOptions || [])
+  .filter((item) => !selectedSecondary.value || item.secondaryCategoryId === selectedSecondary.value.id));
 const functionDescriptionPreviewHtml = computed(() => sanitizeFunctionDescriptionHtml(primaryForm.functionDescriptionHtml));
 
 async function refresh() {
@@ -177,7 +258,9 @@ async function refresh() {
     );
 
     managementData.value = {
-      categories: normalizeCategories(result.categories || result.Categories || [])
+      categories: normalizeCategories(result.categories || result.Categories || []),
+      homeCategorySections: normalizeHomeCategorySections(result.homeCategorySections || result.HomeCategorySections || []),
+      teaProductOptions: normalizeTeaProductOptions(result.teaProductOptions || result.TeaProductOptions || [])
     };
 
     if (!selectedPrimaryId.value && categories.value[0]) {
@@ -207,10 +290,10 @@ function resetPrimaryForm() {
   primaryForm.description = "";
   primaryForm.logoImageUrl = "";
   primaryForm.homeGroup = "common_disease";
+  primaryForm.homeSectionId = homeCategorySections.value[0]?.id || "home-section-common";
   primaryForm.functionDescriptionEnabled = false;
   primaryForm.functionDescriptionHtml = "";
   primaryForm.active = true;
-  syncFunctionDescriptionEditor();
 }
 
 function fillPrimaryForm(category) {
@@ -220,10 +303,10 @@ function fillPrimaryForm(category) {
   primaryForm.description = category.description || "";
   primaryForm.logoImageUrl = category.logoImageUrl || "";
   primaryForm.homeGroup = normalizePrimaryHomeGroup(category.homeGroup);
+  primaryForm.homeSectionId = category.homeSectionId || homeCategorySections.value[0]?.id || "home-section-common";
   primaryForm.functionDescriptionEnabled = category.functionDescriptionEnabled;
   primaryForm.functionDescriptionHtml = category.functionDescriptionHtml || "";
   primaryForm.active = category.active;
-  syncFunctionDescriptionEditor();
 }
 
 function openPrimaryCreateDialog() {
@@ -231,7 +314,6 @@ function openPrimaryCreateDialog() {
   resetPrimaryForm();
   primaryDialog.mode = "create";
   primaryDialog.open = true;
-  syncFunctionDescriptionEditor();
 }
 
 function openPrimaryEditDialog(category) {
@@ -239,7 +321,6 @@ function openPrimaryEditDialog(category) {
   fillPrimaryForm(category);
   primaryDialog.mode = "edit";
   primaryDialog.open = true;
-  syncFunctionDescriptionEditor();
 }
 
 function closePrimaryDialog() {
@@ -285,72 +366,6 @@ function sanitizeFunctionDescriptionHtml(html) {
 
   [...template.content.childNodes].forEach(walk);
   return template.innerHTML.slice(0, 2000);
-}
-
-function syncFunctionDescriptionEditor() {
-  nextTick(() => {
-    if (functionDescriptionEditor.value) {
-      functionDescriptionEditor.value.innerHTML = sanitizeFunctionDescriptionHtml(primaryForm.functionDescriptionHtml);
-    }
-  });
-}
-
-function handleFunctionDescriptionInput(event) {
-  primaryForm.functionDescriptionHtml = sanitizeFunctionDescriptionHtml(event.currentTarget.innerHTML);
-}
-
-function applyFunctionDescriptionBold() {
-  focusFunctionDescriptionEditor();
-  document.execCommand("bold", false, null);
-  syncFunctionDescriptionFromEditor();
-}
-
-function applyFunctionDescriptionFontSize() {
-  const editor = functionDescriptionEditor.value;
-  if (!editor) return;
-
-  editor.focus();
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return;
-
-  const range = selection.getRangeAt(0);
-  if (!editor.contains(range.commonAncestorContainer)) return;
-
-  const span = document.createElement("span");
-  span.style.fontSize = selectedFunctionFontSize.value;
-
-  try {
-    range.surroundContents(span);
-  } catch {
-    span.appendChild(range.extractContents());
-    range.insertNode(span);
-  }
-
-  selection.removeAllRanges();
-  syncFunctionDescriptionFromEditor();
-}
-
-function clearFunctionDescriptionFormat() {
-  const text = functionDescriptionEditor.value?.innerText || "";
-  primaryForm.functionDescriptionHtml = text ? `<p>${escapeHtml(text)}</p>` : "";
-  syncFunctionDescriptionEditor();
-}
-
-function escapeHtml(text) {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function focusFunctionDescriptionEditor() {
-  functionDescriptionEditor.value?.focus();
-}
-
-function syncFunctionDescriptionFromEditor() {
-  if (!functionDescriptionEditor.value) return;
-  primaryForm.functionDescriptionHtml = sanitizeFunctionDescriptionHtml(functionDescriptionEditor.value.innerHTML);
-  functionDescriptionEditor.value.innerHTML = primaryForm.functionDescriptionHtml;
 }
 
 async function uploadAdminImageFile(file, type, label) {
@@ -416,6 +431,7 @@ function buildPrimaryCategoryPayload() {
     description: primaryForm.description,
     logoImageUrl: primaryForm.logoImageUrl,
     homeGroup: primaryForm.homeGroup,
+    homeSectionId: primaryForm.homeSectionId,
     functionDescriptionEnabled: primaryForm.functionDescriptionEnabled,
     functionDescriptionHtml: sanitizeFunctionDescriptionHtml(primaryForm.functionDescriptionHtml),
     active: primaryForm.active
@@ -427,8 +443,10 @@ function resetSecondaryForm() {
   secondaryForm.name = "";
   secondaryForm.sortOrder = "";
   secondaryForm.description = "";
+  secondaryForm.logoImageUrl = "";
   secondaryForm.tongueImageUrl = "";
   secondaryForm.tongueDescription = "";
+  secondaryForm.tongueImageIsUniqueDiagnosis = false;
   secondaryForm.active = true;
 }
 
@@ -437,8 +455,10 @@ function fillSecondaryForm(child) {
   secondaryForm.name = child.name;
   secondaryForm.sortOrder = String(child.sortOrder || "");
   secondaryForm.description = child.description || "";
+  secondaryForm.logoImageUrl = child.logoImageUrl || "";
   secondaryForm.tongueImageUrl = child.tongueImageUrl || "";
   secondaryForm.tongueDescription = child.tongueDescription || "";
+  secondaryForm.tongueImageIsUniqueDiagnosis = child.tongueImageIsUniqueDiagnosis;
   secondaryForm.active = child.active;
 }
 
@@ -454,6 +474,25 @@ function handleSecondaryTongueImageChange(event) {
     })
     .catch((error) => {
       setFeedback(error.message || "舌象照片上传失败，请稍后再试。");
+    })
+    .finally(() => {
+      saving.value = false;
+      event.target.value = "";
+    });
+}
+
+function handleSecondaryLogoImageChange(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+
+  saving.value = true;
+  uploadAdminImageFile(file, "secondary-category-logo", "二级分类图标")
+    .then((url) => {
+      secondaryForm.logoImageUrl = url;
+      setFeedback("二级分类图标已上传。");
+    })
+    .catch((error) => {
+      setFeedback(error.message || "二级分类图标上传失败，请稍后再试。");
     })
     .finally(() => {
       saving.value = false;
@@ -487,6 +526,7 @@ function resetCommonForm() {
   commonForm.name = "";
   commonForm.sortOrder = "";
   commonForm.remark = "";
+  commonForm.isUniqueDiagnosis = false;
   commonForm.active = true;
 }
 
@@ -496,6 +536,7 @@ function fillCommonForm(symptom) {
   commonForm.name = symptom.name;
   commonForm.sortOrder = String(symptom.sortOrder || "");
   commonForm.remark = symptom.remark || "";
+  commonForm.isUniqueDiagnosis = symptom.isUniqueDiagnosis;
   commonForm.active = symptom.active;
 }
 
@@ -559,6 +600,89 @@ function closeSymptomDialog() {
   resetSymptomForm();
 }
 
+function resetSolutionForm() {
+  solutionForm.id = "";
+  solutionForm.productId = teaProductOptions.value[0]?.id || "";
+  solutionForm.imageUrl = "";
+  solutionForm.name = "";
+  solutionForm.description = "";
+  solutionForm.days = "";
+  solutionForm.price = "";
+  solutionForm.tagsText = "";
+  solutionForm.sortOrder = "";
+  solutionForm.active = true;
+}
+
+function fillSolutionForm(solution) {
+  solutionForm.id = solution.id;
+  solutionForm.productId = solution.productId || teaProductOptions.value[0]?.id || "";
+  solutionForm.imageUrl = solution.imageUrl || "";
+  solutionForm.name = solution.name || "";
+  solutionForm.description = solution.description || "";
+  solutionForm.days = String(solution.days || "");
+  solutionForm.price = String(solution.price ?? "");
+  solutionForm.tagsText = (solution.tags || []).join("、");
+  solutionForm.sortOrder = String(solution.sortOrder || "");
+  solutionForm.active = solution.active;
+}
+
+function openSolutionCreateDialog() {
+  clearFeedback();
+  resetSolutionForm();
+  solutionDialog.mode = "create";
+  solutionDialog.open = true;
+}
+
+function openSolutionEditDialog(solution) {
+  clearFeedback();
+  fillSolutionForm(solution);
+  solutionDialog.mode = "edit";
+  solutionDialog.open = true;
+}
+
+function closeSolutionDialog() {
+  if (saving.value) return;
+  solutionDialog.open = false;
+  resetSolutionForm();
+}
+
+function buildSolutionPayload() {
+  return {
+    productId: solutionForm.productId,
+    imageUrl: solutionForm.imageUrl,
+    name: solutionForm.name,
+    description: solutionForm.description,
+    days: solutionForm.days ? Number(solutionForm.days) : null,
+    price: solutionForm.price !== "" ? Number(solutionForm.price) : null,
+    tags: solutionForm.tagsText
+      .split(/[、，,\s/|]+/g)
+      .map((item) => item.trim())
+      .filter(Boolean),
+    sortOrder: solutionForm.sortOrder ? Number(solutionForm.sortOrder) : null,
+    active: solutionForm.active
+  };
+}
+
+function solutionProductName(solution) {
+  return teaProductOptions.value.find((item) => item.id === solution.productId)?.name || solution.productId || "未绑定";
+}
+
+async function handleSolutionImageChange(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+
+  saving.value = true;
+  try {
+    solutionForm.imageUrl = await uploadAdminImageFile(file, "tea-solution", "解决方案图片");
+    setFeedback("解决方案图片已上传。");
+  } catch (error) {
+    setFeedback(error.message || "解决方案图片上传失败，请稍后再试。");
+  } finally {
+    saving.value = false;
+    event.target.value = "";
+  }
+}
+
 async function savePrimaryCategory() {
   if (!primaryForm.name.trim()) {
     setFeedback("请填写调理大类名称。");
@@ -616,8 +740,10 @@ async function deletePrimaryCategory(category) {
     resetSecondaryForm();
     resetCommonForm();
     resetSymptomForm();
+    resetSolutionForm();
     commonDialog.open = false;
     symptomDialog.open = false;
+    solutionDialog.open = false;
     await refresh();
     setFeedback("调理大类已删除。");
   } finally {
@@ -646,8 +772,10 @@ async function saveSecondaryCategory() {
           name: secondaryForm.name,
           sortOrder: secondaryForm.sortOrder ? Number(secondaryForm.sortOrder) : null,
           description: secondaryForm.description,
+          logoImageUrl: secondaryForm.logoImageUrl,
           tongueImageUrl: secondaryForm.tongueImageUrl,
           tongueDescription: secondaryForm.tongueDescription,
+          tongueImageIsUniqueDiagnosis: secondaryForm.tongueImageIsUniqueDiagnosis,
           active: secondaryForm.active
         })
       });
@@ -660,8 +788,10 @@ async function saveSecondaryCategory() {
           name: secondaryForm.name,
           sortOrder: secondaryForm.sortOrder ? Number(secondaryForm.sortOrder) : null,
           description: secondaryForm.description,
+          logoImageUrl: secondaryForm.logoImageUrl,
           tongueImageUrl: secondaryForm.tongueImageUrl,
           tongueDescription: secondaryForm.tongueDescription,
+          tongueImageIsUniqueDiagnosis: secondaryForm.tongueImageIsUniqueDiagnosis,
           active: secondaryForm.active
         })
       });
@@ -704,6 +834,8 @@ async function deleteSecondaryCategory(child) {
     symptomDialog.open = false;
     await refresh();
     setFeedback("二级分类已删除。");
+  } catch (error) {
+    setFeedback(error.message || "删除二级分类失败。");
   } finally {
     saving.value = false;
   }
@@ -727,6 +859,7 @@ async function saveCommonSymptom() {
       name: commonForm.name,
       sortOrder: commonForm.sortOrder ? Number(commonForm.sortOrder) : null,
       remark: commonForm.remark,
+      isUniqueDiagnosis: commonForm.isUniqueDiagnosis,
       active: commonForm.active
     };
 
@@ -840,6 +973,74 @@ async function deleteSymptom(symptom) {
     await api(`/api/admin/extra-symptoms/${symptom.id}`, { method: "DELETE" });
     await refresh();
     setFeedback("附加症状已删除。");
+  } catch (error) {
+    setFeedback(error.message || "删除附加症状失败。");
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function saveTeaSolution() {
+  if (!selectedSecondary.value) {
+    setFeedback("请先选择二级分类。");
+    return;
+  }
+
+  if (!solutionForm.name.trim()) {
+    setFeedback("请填写解决方案名称。");
+    return;
+  }
+
+  if (!solutionForm.productId) {
+    setFeedback("请选择对应主产品。");
+    return;
+  }
+
+  saving.value = true;
+  try {
+    const payload = buildSolutionPayload();
+    if (solutionForm.id) {
+      await api(`/api/admin/tea-solutions/${solutionForm.id}`, {
+        method: "PUT",
+        body: JSON.stringify(payload)
+      });
+      setFeedback("解决方案已更新。");
+    } else {
+      await api(`/api/admin/secondary-categories/${selectedSecondary.value.id}/tea-solutions`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      setFeedback("解决方案已新增。");
+    }
+
+    resetSolutionForm();
+    solutionDialog.open = false;
+    await refresh();
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function toggleTeaSolution(solution) {
+  saving.value = true;
+  try {
+    await api(`/api/admin/tea-solutions/${solution.id}/toggle`, {
+      method: "POST",
+      body: JSON.stringify({ active: !solution.active })
+    });
+    await refresh();
+    setFeedback(solution.active ? "解决方案已停用。" : "解决方案已启用。");
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function deleteTeaSolution(solution) {
+  saving.value = true;
+  try {
+    await api(`/api/admin/tea-solutions/${solution.id}`, { method: "DELETE" });
+    await refresh();
+    setFeedback("解决方案已删除。");
   } finally {
     saving.value = false;
   }
@@ -859,8 +1060,10 @@ watch(selectedPrimaryId, (value) => {
 watch(selectedSecondaryId, () => {
   resetCommonForm();
   resetSymptomForm();
+  resetSolutionForm();
   commonDialog.open = false;
   symptomDialog.open = false;
+  solutionDialog.open = false;
 });
 
 onMounted(refresh);
@@ -905,14 +1108,14 @@ onMounted(refresh);
           <div class="primary-item-head">
             <div class="primary-title-row">
               <div class="primary-logo-preview" :class="{ empty: !category.logoImageUrl }">
-                <img v-if="category.logoImageUrl" :src="category.logoImageUrl" :alt="category.name" />
+                <img v-if="category.logoImageUrl" :src="resolveLogoImageUrl(category.logoImageUrl)" :alt="category.name" />
                 <span v-else>{{ category.name.slice(0, 1) }}</span>
               </div>
               <div>
               <div class="primary-name">{{ category.name }}</div>
               <div class="primary-meta">排序 {{ category.sortOrder }} · {{ category.active ? "已启用" : "已停用" }}</div>
               <div v-if="category.description" class="category-description">{{ category.description }}</div>
-              <div class="home-group-chip">{{ primaryHomeGroupLabel(category.homeGroup) }}</div>
+              <div class="home-group-chip">{{ homeSectionLabel(category.homeSectionId, category.homeGroup) }}</div>
               <div :class="['function-description-status', { enabled: category.functionDescriptionEnabled }]">
                 {{ category.functionDescriptionEnabled ? "功能描述已启用" : "未启用功能描述" }}
               </div>
@@ -958,7 +1161,7 @@ onMounted(refresh);
             <div class="field-title">图片 Logo</div>
             <div class="logo-upload-row">
               <div class="primary-logo-preview large" :class="{ empty: !primaryForm.logoImageUrl }">
-                <img v-if="primaryForm.logoImageUrl" :src="primaryForm.logoImageUrl" alt="调理大类 Logo" />
+                <img v-if="primaryForm.logoImageUrl" :src="resolveLogoImageUrl(primaryForm.logoImageUrl)" alt="调理大类 Logo" />
                 <span v-else>图</span>
               </div>
               <div class="logo-upload-actions">
@@ -974,9 +1177,9 @@ onMounted(refresh);
           <div class="wide">
             <div class="field-title">首页分区归属</div>
             <div class="segmented-options">
-              <label v-for="group in primaryHomeGroups" :key="group.value" :class="{ active: primaryForm.homeGroup === group.value }">
-                <input v-model="primaryForm.homeGroup" type="radio" :value="group.value" />
-                <span>{{ group.label }}</span>
+              <label v-for="section in homeCategorySections" :key="section.id" :class="{ active: primaryForm.homeSectionId === section.id }">
+                <input v-model="primaryForm.homeSectionId" type="radio" :value="section.id" />
+                <span>{{ section.title }}</span>
               </label>
             </div>
           </div>
@@ -990,25 +1193,13 @@ onMounted(refresh);
           </label>
           <div class="wide function-editor">
             <div class="field-title">功能描述</div>
-            <div class="rich-toolbar">
-              <select v-model="selectedFunctionFontSize" aria-label="选择字号">
-                <option v-for="size in functionFontSizes" :key="size" :value="size">{{ size }}</option>
-              </select>
-              <button type="button" class="ghost small" @click="applyFunctionDescriptionFontSize">应用字号</button>
-              <button type="button" class="ghost small" @click="applyFunctionDescriptionBold">加粗</button>
-              <button type="button" class="ghost small" @click="clearFunctionDescriptionFormat">清除格式</button>
-            </div>
-            <div
-              ref="functionDescriptionEditor"
-              class="rich-editor-surface"
-              contenteditable="true"
-              role="textbox"
-              aria-label="功能描述编辑器"
-              data-placeholder="可为空，选中文字后可调整字号或加粗。"
-              @input="handleFunctionDescriptionInput"
-              @blur="syncFunctionDescriptionFromEditor"
-            ></div>
-            <div class="rich-editor-hint">仅支持段落、换行、加粗和 14/16/18/20/24px 字号，保存时后端会再次清洗。</div>
+            <RichTextEditor
+              v-model="primaryForm.functionDescriptionHtml"
+              :height="260"
+              mode="default"
+              placeholder="可为空，用于会员端展示该调理大类的功能说明..."
+            />
+            <div class="rich-editor-hint">保存时后端会清洗危险标签，会员端只展示安全 HTML。</div>
             <div class="rich-preview">
               <span>预览</span>
               <div v-if="functionDescriptionPreviewHtml" v-html="functionDescriptionPreviewHtml"></div>
@@ -1051,7 +1242,9 @@ onMounted(refresh);
               <div class="secondary-name">{{ child.name }}</div>
               <div class="secondary-meta">排序 {{ child.sortOrder }} · {{ child.active ? "已启用" : "已停用" }}</div>
               <div v-if="child.description" class="category-description">{{ child.description }}</div>
+              <div v-if="child.logoImageUrl" class="category-description">已配置类型图标</div>
               <div v-if="child.tongueImageUrl || child.tongueDescription" class="category-description">已配置舌象提醒</div>
+              <div v-if="child.tongueImageIsUniqueDiagnosis" class="diagnosis-flag-chip">舌图选中即确诊</div>
             </div>
               <div class="count-stack">
                 <span :class="['status-chip', { inactive: !child.active }]">{{ child.commonSymptoms.length }} 个常见症状</span>
@@ -1089,7 +1282,10 @@ onMounted(refresh);
                 <div class="symptom-name">{{ symptom.name }}</div>
                 <div class="symptom-meta">排序 {{ symptom.sortOrder }} · {{ symptom.active ? "已启用" : "已停用" }}</div>
               </div>
-              <span :class="['status-chip', { inactive: !symptom.active }]">{{ symptom.active ? "顾问端展示" : "已停用" }}</span>
+              <div class="chip-stack">
+                <span v-if="symptom.isUniqueDiagnosis" class="diagnosis-flag-chip">选中即确诊</span>
+                <span :class="['status-chip', { inactive: !symptom.active }]">{{ symptom.active ? "顾问端展示" : "已停用" }}</span>
+              </div>
             </div>
             <div class="symptom-remark">{{ symptom.remark || "暂无备注" }}</div>
             <div class="action-row">
@@ -1136,6 +1332,54 @@ onMounted(refresh);
           <div v-if="!extraSymptoms.length" class="empty-state">当前二级分类下暂无附加症状</div>
         </div>
       </section>
+
+      <section class="symptom-panel">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">解决方案模块</div>
+            <h3>{{ selectedSecondary?.name || "请选择二级分类" }}</h3>
+            <p>会员端搜索详情页展示这里配置的调理方案，点击后进入对应茶饮定制详情页。</p>
+          </div>
+          <div class="head-actions">
+            <span class="count-chip">{{ teaSolutions.length }} 个方案</span>
+            <button class="primary" :disabled="saving || !selectedSecondary || !teaProductOptions.length" @click="openSolutionCreateDialog">新增解决方案</button>
+          </div>
+        </div>
+
+        <div class="symptom-list solution-list">
+          <article v-for="solution in teaSolutions" :key="solution.id" class="symptom-card solution-card">
+            <div class="solution-row">
+              <div class="solution-thumb" :class="{ empty: !solution.imageUrl }">
+                <img v-if="solution.imageUrl" :src="resolveLogoImageUrl(solution.imageUrl)" :alt="solution.name" />
+                <span v-else>{{ solution.name?.slice(0, 1) || "方" }}</span>
+              </div>
+              <div class="solution-main">
+                <div class="symptom-head">
+                  <div>
+                    <div class="symptom-name">{{ solution.name }}</div>
+                    <div class="symptom-meta">{{ solution.days }} 天 · {{ formatCurrency(solution.price) }} · 排序 {{ solution.sortOrder }}</div>
+                  </div>
+                  <span :class="['status-chip', { inactive: !solution.active }]">{{ solution.active ? "启用中" : "已停用" }}</span>
+                </div>
+                <div class="symptom-remark">{{ solution.description || "暂无描述" }}</div>
+                <div class="solution-tags">
+                  <span v-for="tag in solution.tags" :key="tag">{{ tag }}</span>
+                  <em>对应产品：{{ solutionProductName(solution) }}</em>
+                </div>
+              </div>
+            </div>
+            <div class="action-row">
+              <button class="ghost" :disabled="saving" @click="openSolutionEditDialog(solution)">编辑</button>
+              <button class="ghost" :disabled="saving" @click="toggleTeaSolution(solution)">{{ solution.active ? "停用" : "启用" }}</button>
+              <button class="danger" :disabled="saving" @click="deleteTeaSolution(solution)">删除</button>
+            </div>
+          </article>
+
+          <div v-if="!teaSolutions.length" class="empty-state">
+            {{ teaProductOptions.length ? "当前二级分类下暂无解决方案" : "当前二级分类下暂无可绑定的药膳茶饮主产品，请先到产品管理创建主品。" }}
+          </div>
+        </div>
+      </section>
     </section>
 
     <div v-if="commonDialog.open" class="dialog-mask" @click.self="closeCommonDialog">
@@ -1162,6 +1406,10 @@ onMounted(refresh);
           <label class="wide">
             <span>备注</span>
             <input v-model="commonForm.remark" placeholder="仅后台维护使用，顾问端不直接显示" />
+          </label>
+          <label class="toggle-row wide">
+            <span>选中即确诊</span>
+            <input v-model="commonForm.isUniqueDiagnosis" type="checkbox" />
           </label>
           <label class="toggle-row wide">
             <span>启用状态</span>
@@ -1218,6 +1466,84 @@ onMounted(refresh);
       </section>
     </div>
 
+    <div v-if="solutionDialog.open" class="dialog-mask" @click.self="closeSolutionDialog">
+      <section class="dialog-card">
+        <div class="dialog-head">
+          <div>
+            <div class="section-kicker">解决方案模块</div>
+            <h3>{{ solutionDialog.mode === "edit" ? "编辑解决方案" : "新增解决方案" }}</h3>
+            <p>所属二级分类：{{ selectedSecondary?.name || "未选择" }}</p>
+          </div>
+          <button class="ghost" :disabled="saving" @click="closeSolutionDialog">关闭</button>
+        </div>
+        <div v-if="feedback" class="feedback dialog-feedback">{{ feedback }}</div>
+
+        <div class="form-grid compact">
+          <div class="wide logo-upload-field">
+            <div class="field-title">解决方案图片</div>
+            <div class="logo-upload-row">
+              <div class="solution-preview" :class="{ empty: !solutionForm.imageUrl }">
+                <img v-if="solutionForm.imageUrl" :src="resolveLogoImageUrl(solutionForm.imageUrl)" alt="解决方案图片" />
+                <span v-else>图</span>
+              </div>
+              <div class="logo-upload-actions">
+                <label class="ghost upload-button">
+                  <input type="file" accept="image/*" @change="handleSolutionImageChange" />
+                  <span>上传图片</span>
+                </label>
+                <button type="button" class="ghost small" :disabled="!solutionForm.imageUrl" @click="solutionForm.imageUrl = ''">清空图片</button>
+                <p>建议使用茶饮或方案展示图，会员端卡片会优先展示。</p>
+              </div>
+            </div>
+          </div>
+          <label>
+            <span>解决方案名称</span>
+            <input v-model="solutionForm.name" placeholder="例如：10天巩固方案" />
+          </label>
+          <label>
+            <span>对应主产品</span>
+            <select v-model="solutionForm.productId">
+              <option value="">请选择主产品</option>
+              <option v-for="product in teaProductOptions" :key="product.id" :value="product.id">
+                {{ product.name }} · {{ formatCurrency(product.price) }}
+              </option>
+            </select>
+          </label>
+          <label>
+            <span>天数</span>
+            <input v-model="solutionForm.days" type="number" min="1" max="365" placeholder="例如：10" />
+          </label>
+          <label>
+            <span>解决方案价格</span>
+            <input v-model="solutionForm.price" type="number" min="0" step="0.01" placeholder="例如：570" />
+          </label>
+          <label>
+            <span>排序</span>
+            <input v-model="solutionForm.sortOrder" type="number" min="1" placeholder="默认追加到最后" />
+          </label>
+          <label>
+            <span>标签</span>
+            <input v-model="solutionForm.tagsText" placeholder="例如：推荐方案、主推方案" />
+          </label>
+          <label class="wide">
+            <span>解决方案描述</span>
+            <textarea v-model="solutionForm.description" maxlength="300" rows="3" placeholder="说明该周期适合的人群、节奏或阶段目标。"></textarea>
+          </label>
+          <label class="toggle-row wide">
+            <span>启用状态</span>
+            <input v-model="solutionForm.active" type="checkbox" />
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost" :disabled="saving" @click="closeSolutionDialog">取消</button>
+          <button class="primary" :disabled="saving || !selectedSecondary" @click="saveTeaSolution">
+            {{ solutionForm.id ? "保存解决方案" : "新增解决方案" }}
+          </button>
+        </div>
+      </section>
+    </div>
+
     <div v-if="secondaryDialog.open" class="dialog-mask" @click.self="closeSecondaryDialog">
       <section class="dialog-card">
         <div class="dialog-head">
@@ -1244,6 +1570,19 @@ onMounted(refresh);
             <input v-model="secondaryForm.description" maxlength="200" placeholder="可为空，例如：饭后困倦、胃口差、腹胀等常见表现" />
           </label>
           <label class="wide">
+            <span>类型图标</span>
+            <div class="tongue-upload-box">
+              <div v-if="secondaryForm.logoImageUrl" class="tongue-preview">
+                <img :src="resolveLogoImageUrl(secondaryForm.logoImageUrl)" alt="类型图标预览" />
+                <button class="danger" type="button" @click="secondaryForm.logoImageUrl = ''">删除图标</button>
+              </div>
+              <label v-else class="tongue-upload-button">
+                <input type="file" accept="image/*" @change="handleSecondaryLogoImageChange" />
+                <span>上传类型图标</span>
+              </label>
+            </div>
+          </label>
+          <label class="wide">
             <span>舌象照片</span>
             <div class="tongue-upload-box">
               <div v-if="secondaryForm.tongueImageUrl" class="tongue-preview">
@@ -1255,6 +1594,10 @@ onMounted(refresh);
                 <span>上传舌象照片</span>
               </label>
             </div>
+          </label>
+          <label class="toggle-row wide">
+            <span>舌图选中即确诊</span>
+            <input v-model="secondaryForm.tongueImageIsUniqueDiagnosis" type="checkbox" />
           </label>
           <label class="wide">
             <span>舌象描述</span>
@@ -1286,6 +1629,63 @@ onMounted(refresh);
 .form-grid {
   display: grid;
   gap: 18px;
+}
+
+.solution-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.solution-thumb,
+.solution-preview {
+  width: 110px;
+  aspect-ratio: 4 / 3;
+  border-radius: 18px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #fff7ed, #fed7aa);
+  color: #9a3412;
+  font-weight: 900;
+}
+
+.solution-preview {
+  width: 150px;
+}
+
+.solution-thumb img,
+.solution-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.solution-main {
+  min-width: 0;
+}
+
+.solution-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  align-items: center;
+}
+
+.solution-tags span {
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: #fff7ed;
+  color: #c2410c;
+  font-weight: 800;
+}
+
+.solution-tags em {
+  color: #64748b;
+  font-style: normal;
+  font-size: 13px;
 }
 
 .hero-card,
@@ -1399,6 +1799,28 @@ onMounted(refresh);
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+}
+
+.chip-stack {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.diagnosis-flag-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  width: fit-content;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #ea580c;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1px solid rgba(251, 146, 60, 0.32);
 }
 
 .compact-actions {
@@ -1648,27 +2070,6 @@ button.small {
   min-height: 42px;
   padding: 0 14px;
   font-size: 13px;
-}
-
-.rich-editor-surface {
-  min-height: 150px;
-  border: 1px solid #dbe2ea;
-  border-radius: 22px;
-  background: #ffffff;
-  padding: 16px;
-  color: #0f172a;
-  line-height: 1.8;
-  outline: none;
-}
-
-.rich-editor-surface:focus {
-  border-color: #5eead4;
-  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.12);
-}
-
-.rich-editor-surface:empty::before {
-  content: attr(data-placeholder);
-  color: #94a3b8;
 }
 
 .rich-editor-hint {

@@ -16,6 +16,7 @@ public sealed class WechatIntegrationService(
     IOptions<PublicEndpointsOptions> publicEndpointsOptions,
     IWebHostEnvironment environment,
     StateStore store,
+    WellnessClassroomService classroomService,
     RealtimeNotifier realtimeNotifier,
     ILogger<WechatIntegrationService> logger,
     AppFileLogger fileLogger)
@@ -86,7 +87,9 @@ public sealed class WechatIntegrationService(
             ["useWalletBalance"] = request.UseWalletBalance
         });
 
-        var preparedPayment = await store.PrepareWechatPaymentAsync(paymentId, request.MemberId, request.UseWalletBalance);
+        var state = await store.LoadAsync();
+        var useWalletBalance = state.PaymentSettings.WalletPaymentEnabled && request.UseWalletBalance;
+        var preparedPayment = await store.PrepareWechatPaymentAsync(paymentId, request.MemberId, useWalletBalance);
         if (preparedPayment.ExternalPayAmount <= 0)
         {
             var paid = await store.PayDirectAsync(preparedPayment.Id, preparedPayment.MemberId, preparedPayment.WalletPaymentSelected);
@@ -110,7 +113,6 @@ public sealed class WechatIntegrationService(
             };
         }
 
-        var state = await store.LoadAsync();
         var member = state.Members.FirstOrDefault(item => item.Id == preparedPayment.MemberId)
             ?? throw new InvalidOperationException("会员不存在。");
         if (string.IsNullOrWhiteSpace(member.WechatOpenId))
@@ -142,6 +144,64 @@ public sealed class WechatIntegrationService(
         };
     }
 
+    public async Task<object> CreateClassroomJsapiPaymentAsync(string orderId, WechatJsapiPaymentRequestDto request)
+    {
+        await fileLogger.InfoAsync("payment", "开始创建养生课堂微信 JSAPI 支付", new Dictionary<string, object?>
+        {
+            ["orderId"] = orderId,
+            ["memberId"] = request.MemberId
+        });
+
+        var order = await classroomService.PrepareWechatPurchaseAsync(orderId, request.MemberId);
+        if (string.Equals(order.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase) || order.PayAmount <= 0)
+        {
+            await realtimeNotifier.NotifyMemberDashboardChangedAsync(order.MemberId, string.Empty);
+            return new
+            {
+                NeedWechatPay = false,
+                CompletedByWallet = false,
+                Order = order,
+                Payment = order,
+                ExternalPayAmount = order.PayAmount
+            };
+        }
+
+        var state = await store.LoadAsync();
+        var member = state.Members.FirstOrDefault(item => item.Id == order.MemberId)
+            ?? throw new InvalidOperationException("会员不存在。");
+        if (string.IsNullOrWhiteSpace(member.WechatOpenId))
+        {
+            throw new InvalidOperationException("请先完成微信授权绑定。");
+        }
+
+        var prepay = await CreateWechatPrepayAsync(
+            order.WechatOutTradeNo,
+            order.PayAmount,
+            $"养生课堂订单 {order.Id}",
+            member.WechatOpenId);
+        order = await classroomService.AttachWechatPrepayAsync(order.Id, prepay.PrepayId);
+
+        await fileLogger.InfoAsync("payment", "养生课堂微信 JSAPI 预支付单创建成功", new Dictionary<string, object?>
+        {
+            ["orderId"] = order.Id,
+            ["orderType"] = order.OrderType,
+            ["memberId"] = order.MemberId,
+            ["outTradeNo"] = order.WechatOutTradeNo,
+            ["prepayId"] = order.WechatPrepayId,
+            ["payAmount"] = order.PayAmount
+        });
+
+        return new
+        {
+            NeedWechatPay = true,
+            CompletedByWallet = false,
+            Order = order,
+            Payment = order,
+            ExternalPayAmount = order.PayAmount,
+            JsapiPayParams = prepay.PayParameters
+        };
+    }
+
     public async Task<object> HandlePayNotifyAsync(HttpRequest request)
     {
         var body = await new StreamReader(request.Body, Encoding.UTF8).ReadToEndAsync();
@@ -165,8 +225,35 @@ public sealed class WechatIntegrationService(
             return new { code = "SUCCESS", message = "忽略非成功支付通知" };
         }
 
-        var payment = await store.FindPaymentByWechatOutTradeNoAsync(notify.OutTradeNo)
-            ?? throw new InvalidOperationException("微信支付通知对应的支付单不存在。");
+        var payment = await store.FindPaymentByWechatOutTradeNoAsync(notify.OutTradeNo);
+        if (payment is null)
+        {
+            var classroomOrder = await classroomService.FindPurchaseByWechatOutTradeNoAsync(notify.OutTradeNo)
+                ?? throw new InvalidOperationException("微信支付通知对应的支付单不存在。");
+            if (string.Equals(classroomOrder.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+            {
+                await fileLogger.InfoAsync("payment", "微信支付回调重复通知，课堂订单已处理", new Dictionary<string, object?>
+                {
+                    ["orderId"] = classroomOrder.Id,
+                    ["outTradeNo"] = notify.OutTradeNo,
+                    ["transactionId"] = notify.TransactionId
+                });
+                return new { code = "SUCCESS", message = "已处理" };
+            }
+
+            var paidClassroomOrder = await classroomService.MarkWechatPurchaseSucceededAsync(classroomOrder.Id, notify.TransactionId);
+            await realtimeNotifier.NotifyMemberDashboardChangedAsync(paidClassroomOrder.MemberId, string.Empty);
+            await fileLogger.InfoAsync("payment", "养生课堂微信支付回调处理完成", new Dictionary<string, object?>
+            {
+                ["orderId"] = paidClassroomOrder.Id,
+                ["orderType"] = paidClassroomOrder.OrderType,
+                ["memberId"] = paidClassroomOrder.MemberId,
+                ["outTradeNo"] = notify.OutTradeNo,
+                ["transactionId"] = notify.TransactionId,
+                ["payAmount"] = paidClassroomOrder.PayAmount
+            });
+            return new { code = "SUCCESS", message = "成功" };
+        }
         if (string.Equals(payment.Status, "paid", StringComparison.OrdinalIgnoreCase))
         {
             await fileLogger.InfoAsync("payment", "微信支付回调重复通知，支付单已处理", new Dictionary<string, object?>
@@ -256,7 +343,14 @@ public sealed class WechatIntegrationService(
         };
     }
 
-    private async Task<WechatPrepayResult> CreateWechatPrepayAsync(PaymentOrder payment, string openId)
+    private Task<WechatPrepayResult> CreateWechatPrepayAsync(PaymentOrder payment, string openId)
+        => CreateWechatPrepayAsync(
+            payment.WechatOutTradeNo,
+            payment.ExternalPayAmount,
+            $"食疗养生订单 {payment.Id}",
+            openId);
+
+    private async Task<WechatPrepayResult> CreateWechatPrepayAsync(string outTradeNo, decimal amount, string description, string openId)
     {
         var payOptions = wechatOptions.Value.Pay;
         var appId = string.IsNullOrWhiteSpace(payOptions.Jsapi.AppId)
@@ -281,12 +375,12 @@ public sealed class WechatIntegrationService(
         {
             appid = appId,
             mchid = payOptions.MchId,
-            description = $"食疗养生订单 {payment.Id}",
-            out_trade_no = payment.WechatOutTradeNo,
+            description,
+            out_trade_no = outTradeNo,
             notify_url = BuildApiUrl(payOptions.NotifyPath),
             amount = new
             {
-                total = ToWechatFen(payment.ExternalPayAmount),
+                total = ToWechatFen(amount),
                 currency = "CNY"
             },
             payer = new

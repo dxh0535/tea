@@ -14,94 +14,170 @@ export default {
 </script>
 
 <template>
-<div class="phone-shell">
-  <section class="product-detail-card">
-    <div class="subpage-head">
-      <div>
-        <span>产品详情</span>
-        <h2>{{ productDetailCard?.name || "推荐产品" }}</h2>
-      </div>
-      <button class="outline-button" type="button" @click="navigate('/products')">返回列表</button>
+<div class="product-detail-page">
+  <header class="product-detail-topbar">
+    <button class="detail-icon-button back" type="button" aria-label="返回" @click="navigate('/products')">‹</button>
+    <nav class="product-detail-tabs" aria-label="商品详情导航">
+      <span class="active">商品</span>
+      <span>详情</span>
+      <span>推荐</span>
+    </nav>
+    <div class="product-detail-actions">
+      <button class="detail-mini-action" type="button" @click="navigate('/online-chat')">
+        <span>♧</span>
+        <em>客服</em>
+      </button>
+      <button class="detail-mini-action" type="button">
+        <span>↗</span>
+        <em>分享</em>
+      </button>
     </div>
+  </header>
 
-    <div v-if="selectedProductLoading" class="empty-state">产品详情加载中...</div>
+  <main class="product-detail-scroll">
+    <div v-if="selectedProductLoading" class="empty-state product-detail-loading">产品详情加载中...</div>
     <template v-else-if="productDetailCard">
-      <div class="product-hero-cover" :class="{ empty: !productDetailCard.coverImageUrl }">
-        <img v-if="productDetailCard.coverImageUrl" :src="productDetailCard.coverImageUrl" :alt="productDetailCard.name" />
+      <section class="product-detail-hero" :class="{ empty: !productHeroMedia.storageUrl }">
+        <img v-if="productHeroMedia.storageUrl" :src="productHeroMedia.storageUrl" :alt="productDetailCard.name" />
         <span v-else>{{ productDetailCard.line?.slice(0, 1) || "食" }}</span>
-        <em v-if="productDetailCard.homeRecommendBadge">{{ productDetailCard.homeRecommendBadge }}</em>
-      </div>
+        <button v-if="productHeroMedia.hasVideo" class="product-video-play" type="button" aria-label="播放视频">▶</button>
+        <b>{{ productHeroCounter }}</b>
+      </section>
 
-      <div class="product-detail-copy">
-        <div class="product-detail-title">
-          <strong>{{ productDetailCard.name }}</strong>
-          <b>{{ productPriceLabel(productDetailCard) }}</b>
-        </div>
-        <p>{{ productDetailCard.homeRecommendText || productDetailCard.suitableFor || "适合日常调理养护。" }}</p>
-        <div class="product-meta-tags">
-          <span>{{ productDetailCard.line }}</span>
-          <span>{{ productDetailCard.primaryCategoryName || "调理产品" }}</span>
-          <span>{{ productDetailCard.secondaryCategoryName || "个性调理" }}</span>
-        </div>
-      </div>
-
-      <div v-if="productDetail?.media?.length" class="product-media-strip">
-        <template v-for="media in productDetail.media" :key="media.id || media.Id">
-          <img v-if="productMediaType(media) !== 'video'" :src="productMediaUrl(media)" alt="产品图片" />
-          <video v-else :src="productMediaUrl(media)" controls preload="metadata"></video>
-        </template>
-      </div>
-
-      <div class="product-info-block">
-        <h3>适用与提醒</h3>
-        <p><strong>适用人群：</strong>{{ productDetailCard.suitableFor || "暂无补充说明" }}</p>
-        <p><strong>禁忌说明：</strong>{{ productDetailCard.contraindications || "暂无禁忌说明" }}</p>
-      </div>
-
-      <div class="product-buy-panel">
-        <h3>购买设置</h3>
-        <label>
-          数量
-          <input v-model="productPurchaseForm.quantity" type="number" min="1" />
-        </label>
-        <label v-if="productDetailIsTea">
-          调理天数
-          <input v-model="productPurchaseForm.days" type="number" min="1" />
-        </label>
-        <div class="product-order-total">
-          <span>商品金额</span>
-          <strong>{{ formatCurrency(productOrderAmount) }}</strong>
-        </div>
-        <div class="wallet-payment-panel product-payment-panel">
-          <div class="payment-method-title">支付方式</div>
-          <button
-            class="payment-method-row wallet"
-            :class="{ selected: productPurchaseForm.useWalletBalance }"
-            type="button"
-            @click="productPurchaseForm.useWalletBalance = !productPurchaseForm.useWalletBalance"
-          >
-            <span class="payment-method-icon">钱</span>
-            <span class="payment-method-copy">
-              <strong>余额支付</strong>
-              <em>可用余额 {{ formatCurrency(walletAvailableBalance) }}，优先抵扣 {{ formatCurrency(productWalletUsedAmount) }}</em>
-            </span>
-            <span class="payment-method-check" aria-hidden="true"></span>
-          </button>
-          <div class="payment-method-row online" :class="{ selected: productExternalPayAmount > 0 }">
-            <span class="payment-method-icon">微</span>
-            <span class="payment-method-copy">
-              <strong>在线支付</strong>
-              <em>需在线支付 {{ formatCurrency(productExternalPayAmount) }}</em>
-            </span>
+      <section class="product-summary-card">
+        <div class="product-summary-head">
+          <div>
+            <h1>{{ productDetailCard.name }}</h1>
+            <p>{{ productDetailCard.homeRecommendText || productDetailCard.suitableFor || "温和调养，适合日常食养搭配。" }}</p>
           </div>
-          <p class="wallet-page-tip">余额不足时，将自动组合在线支付。</p>
+          <button class="favorite-button" type="button">♡ 收藏</button>
         </div>
-        <button class="primary-action" :disabled="busy" @click="submitProductOrder">
-          {{ busy ? "处理中..." : "立即购买" }}
-        </button>
-      </div>
+
+        <div class="product-detail-tags">
+          <span v-for="tag in productDetailTags" :key="tag">{{ tag }}</span>
+          <span v-if="!productDetailTags.length">{{ productDetailCard.line }}</span>
+          <span v-if="!productDetailTags.length">{{ productDetailCard.primaryCategoryName || "食养精选" }}</span>
+          <span v-if="!productDetailTags.length">{{ productDetailCard.secondaryCategoryName || "温和滋补" }}</span>
+        </div>
+
+        <div class="product-price-row">
+          <strong>{{ formatCurrency(productDetailPrice) }}</strong>
+          <span>/份</span>
+          <em>会员价 {{ formatCurrency(productMemberUnitPrice) }}/份</em>
+        </div>
+
+        <div class="product-sales-row">
+          <span>已售 {{ productDetailCard.salesCount || productDetailCard.baseSalesCount || 0 }} 份</span>
+          <i></i>
+          <span>好评 98%</span>
+        </div>
+
+        <div class="product-service-row">
+          <span>⌾ 正品保证</span>
+          <span>⌾ 食材严选</span>
+          <span>♨ 低温锁鲜</span>
+          <span>⌾ 售后无忧</span>
+        </div>
+      </section>
+
+      <section class="product-spec-panel">
+        <div class="product-spec-title-row">
+          <h2>规格选择</h2>
+          <div class="product-package-inline-stepper">
+            <span>数量</span>
+            <button type="button" @click="adjustProductPackageCount(-1)">−</button>
+            <strong>{{ productPackageCount }}</strong>
+            <button type="button" @click="adjustProductPackageCount(1)">＋</button>
+          </div>
+        </div>
+
+        <div v-if="!productDetailIsTea" class="product-detail-spec-grid">
+          <button
+            v-for="option in productPackageCards"
+            :key="option.id || option.packageSize"
+            class="detail-spec-card"
+            :class="{ selected: option.selected }"
+            type="button"
+            @click="setProductPackageSize(option.packageSize)"
+          >
+            <span>{{ option.label }}<em v-if="option.recommended">（推荐）</em></span>
+            <strong>{{ formatCurrency(option.totalPrice) }}</strong>
+            <small>{{ formatCurrency(option.unitPrice) }}/份</small>
+          </button>
+        </div>
+
+        <div v-else class="tea-product-quantity-fields">
+          <label>
+            <span>数量</span>
+            <input v-model="productPurchaseForm.quantity" type="number" min="1" />
+          </label>
+          <label>
+            <span>调理天数</span>
+            <input v-model="productPurchaseForm.days" type="number" min="1" />
+          </label>
+        </div>
+
+        <div class="member-perk-strip">
+          <strong>会员专享</strong>
+          <span>开通会员享更多优惠及专属权益</span>
+          <em>立即开通 ›</em>
+        </div>
+      </section>
+
+      <section class="product-intro-card">
+        <h2>产品介绍</h2>
+        <div class="product-intro-icons">
+          <article v-for="item in productIntroHighlights" :key="item.title">
+            <span>{{ item.icon }}</span>
+            <strong>{{ item.title }}</strong>
+          </article>
+        </div>
+
+        <div class="ingredient-title-row">
+          <strong>→ 药食同源 · 甄选食材</strong>
+          <span>查看全部 ›</span>
+        </div>
+
+        <div class="ingredient-grid">
+          <article v-for="ingredient in productDetailIngredients.slice(0, 5)" :key="ingredient.materialId" class="ingredient-card">
+            <img v-if="ingredient.imageUrl" :src="ingredient.imageUrl" :alt="ingredient.materialName" />
+            <span v-else>{{ ingredient.materialName.slice(0, 1) }}</span>
+            <div>
+              <strong>{{ ingredient.materialName }}</strong>
+              <small>{{ ingredient.natureFlavor || ingredient.category || "温和食材" }}</small>
+            </div>
+          </article>
+          <article class="ingredient-card more">
+            <div>
+              <strong>更多食材</strong>
+              <small>{{ productDetailCard.contraindications || "科学配比，温和滋补" }}</small>
+            </div>
+            <b>›</b>
+          </article>
+        </div>
+      </section>
+
+      <section class="product-note-card">
+        <h2>适用与提醒</h2>
+        <p><strong>适用人群：</strong>{{ productDetailCard.suitableFor || "适合日常调理养护。" }}</p>
+        <p><strong>禁忌说明：</strong>{{ productDetailCard.contraindications || "暂无禁忌说明。" }}</p>
+      </section>
     </template>
-    <div v-else class="empty-state">产品不存在或已下架</div>
-  </section>
+    <div v-else class="empty-state product-detail-loading">产品不存在或已下架</div>
+  </main>
+
+  <footer v-if="productDetailCard" class="product-detail-buybar">
+    <button class="detail-service-button" type="button" @click="navigate('/online-chat')">
+      <span>♧</span>
+      <em>客服</em>
+    </button>
+    <div class="detail-buy-total">
+      <small>合计</small>
+      <strong>{{ formatCurrency(productOrderAmount) }}</strong>
+    </div>
+    <button class="detail-buy-button" :disabled="busy" type="button" @click="openProductCheckout">
+      {{ busy ? "处理中..." : "立即购买" }}
+    </button>
+  </footer>
 </div>
 </template>

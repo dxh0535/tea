@@ -3,6 +3,16 @@ import * as signalR from "@microsoft/signalr";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { apiOrigin, apiUrl } from "../lib/api";
 
+const props = defineProps({
+  moduleMode: {
+    type: String,
+    default: "online_chat"
+  }
+});
+
+const moduleServiceMode = computed(() => (props.moduleMode === "live_video" ? "live_video" : "online_chat"));
+const isVideoModule = computed(() => moduleServiceMode.value === "live_video");
+const isOnlineChatModule = computed(() => moduleServiceMode.value === "online_chat");
 const consultantSessionRestoreKey = "tea-consultant-live-video-restore";
 const consultant = ref(JSON.parse(localStorage.getItem("tea-consultant") || "null"));
 const queue = ref([]);
@@ -33,6 +43,7 @@ const uploadingImage = ref(false);
 const realtimeConnection = ref(null);
 const realtimeRetryHandle = ref(null);
 const joinedSessionId = ref("");
+const joinedOnlineChatSessionIds = ref([]);
 const realtimeState = ref("disconnected");
 const memberHistoryRecords = ref([]);
 const memberHistoryLoading = ref(false);
@@ -61,9 +72,14 @@ const consultantRtcStageStartedAt = ref(0);
 const consultantFirstIceCandidateLogged = ref(false);
 const consultantChatMessages = ref([]);
 const consultantChatText = ref("");
+const consultantChatDrafts = ref({});
+const consultantChatUnread = ref({});
 const consultantChatLoading = ref(false);
 const consultantChatBusy = ref(false);
 const consultantChatFileInput = ref(null);
+const consultationSettings = ref({
+  liveVideoEnabled: true
+});
 
 function readConsultantSessionRestoreState() {
   try {
@@ -120,14 +136,40 @@ const fallbackTypes = [
   { name: "脾胃调理", children: ["饭后困倦", "腹胀便溏", "气血不足"] }
 ];
 
-const visibleQueue = computed(() => queue.value);
+const visibleQueue = computed(() =>
+  queue.value.filter((item) =>
+    String(item.session?.serviceMode || item.Session?.ServiceMode || "") === moduleServiceMode.value
+  )
+);
+const moduleTitle = computed(() => (isVideoModule.value ? "视频接诊" : "在线接诊"));
+const moduleSubtitle = computed(() =>
+  isVideoModule.value ? "实时视频 · 舌诊 / 面诊观察" : "多会员在线沟通 · 文字 / 图片 / 视频 / 语音"
+);
+const videoModuleDisabled = computed(() =>
+  isVideoModule.value && !consultationSettings.value.liveVideoEnabled && visibleQueue.value.length === 0
+);
 const activeSessionId = computed(() => activeSession.value?.session?.id || activeSession.value?.Session?.Id || "");
+const activeConsultantChatText = computed({
+  get() {
+    return consultantChatDrafts.value[activeSessionId.value] ?? consultantChatText.value;
+  },
+  set(value) {
+    const sessionId = activeSessionId.value;
+    consultantChatText.value = value;
+    if (!sessionId) return;
+    consultantChatDrafts.value = {
+      ...consultantChatDrafts.value,
+      [sessionId]: value
+    };
+  }
+});
+const consultantChatTimelineItems = computed(() => buildChatTimelineItems(consultantChatMessages.value));
 const activeMember = computed(() => activeSession.value?.member || activeSession.value?.Member || null);
 const activeMemberName = computed(() => activeMember.value?.name || activeMember.value?.Name || "未选择会员");
 const activeMemberPhone = computed(() => activeMember.value?.phone || activeMember.value?.Phone || "--");
 const activeMemberAge = computed(() => activeMember.value?.age || activeMember.value?.Age || "--");
 const activeSessionNo = computed(() => activeSession.value?.session?.sessionNo || activeSession.value?.Session?.SessionNo || "--");
-const activeServiceMode = computed(() => activeSession.value?.session?.serviceMode || activeSession.value?.Session?.ServiceMode || "live_video");
+const activeServiceMode = computed(() => activeSession.value?.session?.serviceMode || activeSession.value?.Session?.ServiceMode || moduleServiceMode.value);
 const activeIntakeNotes = computed(() => activeSession.value?.session?.intakeNotes || activeSession.value?.Session?.IntakeNotes || "");
 const activeSavedDiagnosis = computed(() => activeSession.value?.diagnosis || activeSession.value?.Diagnosis || null);
 const activeSymptomSubmissions = computed(() => symptomSubmissionMap.value[activeSessionId.value] || []);
@@ -472,13 +514,18 @@ async function loadConsultantChatMessages() {
 
 async function markConsultantChatRead() {
   if (!activeSessionId.value || !consultant.value) return;
-  await api(`/api/sessions/${activeSessionId.value}/chat/read`, {
+  const sessionId = activeSessionId.value;
+  await api(`/api/sessions/${sessionId}/chat/read`, {
     method: "POST",
     body: JSON.stringify({
       readerRole: "consultant",
       readerId: consultant.value.id || consultant.value.Id
     })
   }).catch(() => {});
+  consultantChatUnread.value = {
+    ...consultantChatUnread.value,
+    [sessionId]: 0
+  };
 }
 
 async function ensureConsultantChatSessionReady() {
@@ -531,7 +578,7 @@ async function ensureConsultantChatSessionReady() {
 }
 
 async function sendConsultantChatText() {
-  const content = consultantChatText.value.trim();
+  const content = activeConsultantChatText.value.trim();
   if (!content) {
     setFeedback("请先输入回复内容。");
     return;
@@ -551,7 +598,7 @@ async function sendConsultantChatText() {
         attachments: []
       })
     });
-    consultantChatText.value = "";
+    activeConsultantChatText.value = "";
     upsertConsultantChatMessage(result.message || result.Message);
     await markConsultantChatRead();
   } catch (error) {
@@ -634,6 +681,43 @@ function formatDiaryDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "--";
   return `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, "0")}-${`${date.getDate()}`.padStart(2, "0")}`;
+}
+
+function formatChatTimelineTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}年${`${date.getMonth() + 1}`.padStart(2, "0")}月${`${date.getDate()}`.padStart(2, "0")}日 ${`${date.getHours()}`.padStart(2, "0")}:${`${date.getMinutes()}`.padStart(2, "0")}`;
+}
+
+function buildChatTimelineItems(messages = []) {
+  const items = [];
+  let previousTime = 0;
+
+  for (const message of messages) {
+    const time = new Date(message.createdAt).getTime();
+    const hasValidTime = !Number.isNaN(time);
+    const shouldShowTimeline = hasValidTime && (!previousTime || time - previousTime > 5 * 60 * 1000);
+    if (shouldShowTimeline) {
+      items.push({
+        type: "time",
+        key: `time-${message.id || message.seq || time}`,
+        label: formatChatTimelineTime(message.createdAt)
+      });
+    }
+
+    items.push({
+      type: "message",
+      key: `message-${message.id || message.seq}`,
+      message
+    });
+
+    if (hasValidTime) {
+      previousTime = time;
+    }
+  }
+
+  return items;
 }
 
 function formatDiarySessionLabel(session) {
@@ -1074,6 +1158,12 @@ async function loadMemberHistory(session) {
 
 async function logout() {
   await stopRealtime();
+  try {
+    await fetch(apiUrl("/api/auth/logout"), { method: "POST" });
+  } catch {
+    // Local logout should still complete if the network is unavailable.
+  }
+
   consultant.value = null;
   queue.value = [];
   consultantQueueLoaded.value = false;
@@ -1097,6 +1187,10 @@ function handleLogoutRequest() {
 async function loadBootstrap() {
   const result = await api("/api/bootstrap");
   categories.value = result.categories || result.Categories || [];
+  const settings = result.consultationSettings || result.ConsultationSettings || {};
+  consultationSettings.value = {
+    liveVideoEnabled: settings.liveVideoEnabled ?? settings.LiveVideoEnabled ?? true
+  };
   const first = categories.value[0];
   diagnosisForm.primaryCategoryId = first?.id || "fallback-0";
   diagnosisForm.secondaryCategoryId = first?.children?.[0]?.id || "fallback-0-0";
@@ -1151,11 +1245,11 @@ async function fillDiagnosisFromSession(session) {
 async function refresh() {
   if (!consultant.value) return;
 
-  const result = await api("/api/sessions/queue");
+  const result = await api(`/api/sessions/queue?serviceMode=${encodeURIComponent(moduleServiceMode.value)}`);
   queue.value = result.queue || result.Queue || [];
   consultantQueueLoaded.value = true;
 
-  const sourceQueue = queue.value;
+  const sourceQueue = visibleQueue.value;
   const restoreState = readConsultantSessionRestoreState();
   const restoredSessionId =
     String(restoreState?.consultantId || "") === String(consultant.value?.id || consultant.value?.Id || "")
@@ -1166,7 +1260,7 @@ async function refresh() {
       return (
         restoredSessionId &&
         (item.session?.id || item.Session?.Id) === restoredSessionId &&
-        (item.session?.serviceMode || item.Session?.ServiceMode) === "live_video" &&
+        (item.session?.serviceMode || item.Session?.ServiceMode) === moduleServiceMode.value &&
         (item.session?.status || item.Session?.Status) === "active" &&
         String(item.session?.consultantId || item.Session?.ConsultantId || "") === String(consultant.value?.id || consultant.value?.Id || "")
       );
@@ -1181,6 +1275,7 @@ async function refresh() {
     null;
 
   activeSession.value = current;
+  await syncRealtimeSessionGroup();
   if (!current || (current.session?.serviceMode || current.Session?.ServiceMode) !== "live_video" || (current.session?.status || current.Session?.Status) !== "active") {
     clearConsultantSessionRestoreState();
   }
@@ -1260,6 +1355,7 @@ async function stopRealtime() {
     realtimeConnection.value = null;
   }
   joinedSessionId.value = "";
+  joinedOnlineChatSessionIds.value = [];
   realtimeState.value = "disconnected";
 }
 
@@ -1279,6 +1375,35 @@ function scheduleRealtimeRetry() {
 async function syncRealtimeSessionGroup() {
   const connection = realtimeConnection.value;
   if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
+
+  if (isOnlineChatModule.value) {
+    if (joinedSessionId.value) {
+      await connection.invoke("LeaveSession", joinedSessionId.value);
+      joinedSessionId.value = "";
+    }
+
+    const nextSessionIds = visibleQueue.value
+      .map((item) => item.session?.id || item.Session?.Id || "")
+      .filter(Boolean);
+    const nextSet = new Set(nextSessionIds);
+    for (const sessionId of joinedOnlineChatSessionIds.value) {
+      if (!nextSet.has(sessionId)) {
+        await connection.invoke("LeaveSession", sessionId);
+      }
+    }
+    for (const sessionId of nextSessionIds) {
+      if (!joinedOnlineChatSessionIds.value.includes(sessionId)) {
+        await connection.invoke("JoinSession", sessionId);
+      }
+    }
+    joinedOnlineChatSessionIds.value = nextSessionIds;
+    return;
+  }
+
+  for (const sessionId of joinedOnlineChatSessionIds.value) {
+    await connection.invoke("LeaveSession", sessionId);
+  }
+  joinedOnlineChatSessionIds.value = [];
 
   const nextSessionId = activeSessionId.value;
   if (joinedSessionId.value && joinedSessionId.value !== nextSessionId) {
@@ -1335,6 +1460,11 @@ async function startRealtime() {
       if (activeServiceMode.value === "online_chat") {
         await markConsultantChatRead();
       }
+    } else if (sessionId && isOnlineChatModule.value) {
+      consultantChatUnread.value = {
+        ...consultantChatUnread.value,
+        [sessionId]: Number(consultantChatUnread.value[sessionId] || 0) + 1
+      };
     }
   });
 
@@ -1355,6 +1485,7 @@ async function startRealtime() {
   connection.onclose(() => {
     realtimeConnection.value = null;
     joinedSessionId.value = "";
+    joinedOnlineChatSessionIds.value = [];
     realtimeState.value = "disconnected";
     scheduleRealtimeRetry();
   });
@@ -1375,6 +1506,23 @@ function openSession(session) {
   }
   fillDiagnosisFromSession(session).catch(() => {});
   loadMemberHistory(session).catch(() => {});
+}
+
+async function openOnlineChatSession(session) {
+  if (!session) return;
+  const sessionId = session.session?.id || session.Session?.Id || "";
+  const status = session.session?.status || session.Session?.Status || "";
+  activeSession.value = session;
+  await syncRealtimeSessionGroup().catch(() => {});
+  await fillDiagnosisFromSession(session).catch(() => {});
+  await loadMemberHistory(session).catch(() => {});
+
+  if (sessionId && status === "queued") {
+    await accept(sessionId);
+    return;
+  }
+
+  await loadConsultantChatMessages().catch(() => {});
 }
 
 async function accept(id) {
@@ -1679,6 +1827,7 @@ function addProduct(product) {
   selected.value.push({
     productId,
     sku: product.sku || product.Sku,
+    productNumber: product.productNumber || product.ProductNumber || "",
     name: product.name || product.Name,
     line: product.line || product.Line,
     price: Number(product.price || product.Price || 0),
@@ -2035,18 +2184,149 @@ onBeforeUnmount(() => {
   <div class="operator-shell">
     <div v-if="feedback" class="feedback-banner">{{ feedback }}</div>
 
+    <section class="module-hero">
+      <div>
+        <div class="hero-kicker">顾问端模块</div>
+        <h2>{{ moduleTitle }}</h2>
+        <p>{{ moduleSubtitle }}</p>
+      </div>
+      <span v-if="isVideoModule && !consultationSettings.liveVideoEnabled" class="badge soft">视频接诊已关闭</span>
+      <span v-else class="badge accent">模块运行中</span>
+    </section>
+
     <div class="consultant-work-tabs">
       <button :class="{ active: activeWorkspaceTab === 'workbench' }" @click="activeWorkspaceTab = 'workbench'">接诊工作台</button>
       <button :class="{ active: activeWorkspaceTab === 'diary' }" @click="activeWorkspaceTab = 'diary'; refreshDiary(1)">调理日记 / 随访动态</button>
     </div>
 
     <template v-if="activeWorkspaceTab === 'workbench'">
-    <section class="overview-grid">
+    <section v-if="videoModuleDisabled" class="disabled-module-panel">
+      <div class="empty-box">
+        <h3>视频接诊暂未开启</h3>
+        <p>后台已关闭新的视频接诊申请；如果已有排队或接诊中的视频会话，会继续显示在本模块中。</p>
+      </div>
+    </section>
+    <template v-else>
+    <section v-if="isOnlineChatModule" class="wechat-chat-shell">
+      <aside class="wechat-session-list">
+        <div class="wechat-session-head">
+          <div>
+            <h3>在线接诊</h3>
+            <p>当前 {{ visibleQueue.length }} 个会话</p>
+          </div>
+          <span class="badge accent">实时</span>
+        </div>
+
+        <div v-if="visibleQueue.length" class="wechat-session-scroll">
+          <article
+            v-for="(session, index) in visibleQueue"
+            :key="session.session?.id || session.Session?.Id"
+            :class="['wechat-session-item', { active: (session.session?.id || session.Session?.Id) === activeSessionId }]"
+            @click="openOnlineChatSession(session)"
+          >
+            <div class="wechat-avatar">{{ (session.member?.name || session.Member?.Name || '会').slice(0, 1) }}</div>
+            <div class="wechat-session-copy">
+              <div class="wechat-session-title">
+                <strong>{{ session.member?.name || session.Member?.Name || "待分配会员" }}</strong>
+                <span>{{ queueWait(index) }}</span>
+              </div>
+              <p>{{ session.member?.phone || session.Member?.Phone || "--" }} · {{ sessionStatus(session) }}</p>
+              <small>{{ session.session?.sessionNo || session.Session?.SessionNo }}</small>
+            </div>
+            <em v-if="consultantChatUnread[session.session?.id || session.Session?.Id]">
+              {{ consultantChatUnread[session.session?.id || session.Session?.Id] }}
+            </em>
+          </article>
+        </div>
+        <div v-else class="empty-box queue-empty">暂无在线接诊会话</div>
+      </aside>
+
+      <section class="wechat-chat-panel">
+        <div class="wechat-chat-head">
+          <div>
+            <h3>{{ activeMemberName }}</h3>
+            <p>{{ activeSessionId ? `${activeSessionNo} · ${sessionStatus(activeSession || {})}` : "请选择左侧会话开始沟通" }}</p>
+          </div>
+          <div class="video-actions">
+            <button class="dark end-session-button" :disabled="!activeSessionId" @click="endSession">结束客服</button>
+            <span class="recording-pill"><span class="dot"></span>实时在线</span>
+          </div>
+        </div>
+
+        <div v-if="!activeSessionId" class="wechat-chat-empty">
+          <strong>选择一个会员会话</strong>
+          <span>点击左侧列表后会自动接入并加载聊天记录。</span>
+        </div>
+        <div v-else class="wechat-chat-body">
+          <div class="consultant-chat-window">
+            <div v-if="consultantChatLoading" class="empty-box">正在加载聊天记录...</div>
+            <div v-else-if="!consultantChatMessages.length" class="empty-box">会员还没有留言，接入后可以主动问候。</div>
+            <div v-else class="consultant-chat-list">
+              <template v-for="item in consultantChatTimelineItems" :key="item.key">
+                <div v-if="item.type === 'time'" class="consultant-chat-time-line">{{ item.label }}</div>
+                <article
+                  v-else
+                  class="consultant-chat-row"
+                  :class="{ mine: item.message.senderRole === 'consultant' }"
+                >
+                  <div v-if="item.message.messageType === 'plan_card'" class="consultant-plan-card">
+                    <div class="consultant-plan-card-head">
+                      <span>方案通知</span>
+                      <em :class="{ paid: consultantChatPlanStatusLabel(item.message) === '会员已支付' }">
+                        {{ consultantChatPlanStatusLabel(item.message) }}
+                      </em>
+                    </div>
+                    <strong>调理方案已发送给会员</strong>
+                    <p v-if="consultantChatPlanRecord(item.message)?.planItems?.length">
+                      共 {{ consultantChatPlanRecord(item.message).planItems.length }} 项，
+                      {{ consultantChatPlanRecord(item.message).days || "--" }} 天，
+                      合计 {{ consultantChatPlanMoney(item.message) }}
+                    </p>
+                    <p v-else>会员端会收到可点击查看和支付的方案卡片。</p>
+                  </div>
+                  <div v-else class="consultant-chat-bubble">
+                    <p v-if="item.message.messageType === 'text'">{{ item.message.textContent }}</p>
+                    <template v-else>
+                      <div
+                        v-for="attachment in item.message.attachments"
+                        :key="attachment.id || attachment.storageUrl"
+                        class="consultant-chat-attachment"
+                      >
+                        <img v-if="item.message.messageType === 'image'" :src="attachment.url" alt="客服图片" />
+                        <video v-else-if="item.message.messageType === 'video'" :src="attachment.url" controls playsinline />
+                        <audio v-else :src="attachment.url" controls />
+                      </div>
+                    </template>
+                  </div>
+                </article>
+              </template>
+            </div>
+          </div>
+
+          <div class="consultant-chat-composer">
+            <textarea
+              v-model="activeConsultantChatText"
+              class="consultant-chat-input"
+              rows="3"
+              placeholder="输入回复内容，可按 Enter 发送"
+              @keydown.enter.exact.prevent="sendConsultantChatText"
+            ></textarea>
+            <div class="consultant-chat-actions">
+              <input ref="consultantChatFileInput" type="file" class="hidden-file-input" accept="image/*,video/*,audio/*" multiple @change="onConsultantChatFilesSelected" />
+              <button class="ghost" type="button" @click="consultantChatFileInput?.click()">上传图片/视频</button>
+              <button class="dark" type="button" :disabled="consultantChatBusy" @click="sendConsultantChatText">发送回复</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section v-else class="overview-grid">
       <section class="queue-panel">
         <div class="section-head">
           <div>
-            <h3>接诊队列</h3>
-            <p>待接入会员</p>
+            <h3>{{ moduleTitle }}队列</h3>
+            <p>{{ isOnlineChatModule ? "在线咨询会员" : "待接入视频会员" }}</p>
           </div>
           <span class="badge accent">当前显示 {{ visibleQueue.length }} 人</span>
         </div>
@@ -2065,6 +2345,9 @@ onBeforeUnmount(() => {
             <div class="queue-name">{{ session.member?.name || session.Member?.Name || "待分配会员" }}</div>
             <div class="queue-meta">{{ session.member?.age || session.Member?.Age || "--" }} 岁 · {{ session.member?.phone || session.Member?.Phone || "--" }}</div>
             <div class="queue-meta">等待时长 {{ queueWait(index) }} · {{ serviceModeLabel(session) }} · 状态 {{ sessionStatus(session) }}</div>
+            <div v-if="isOnlineChatModule && consultantChatUnread[session.session?.id || session.Session?.Id]" class="queue-unread">
+              {{ consultantChatUnread[session.session?.id || session.Session?.Id] }} 条新消息
+            </div>
             <div class="queue-actions">
               <button class="ghost" @click.stop="openSession(session)">查看详情</button>
               <button class="dark" @click.stop="accept(session.session?.id || session.Session?.Id)">{{ queueActionLabel(session) }}</button>
@@ -2102,7 +2385,7 @@ onBeforeUnmount(() => {
       </aside>
     </section>
 
-    <section class="workspace">
+    <section v-if="!isOnlineChatModule" class="workspace">
       <div class="workspace-main">
         <section v-if="activeServiceMode === 'online_chat'" class="video-card chat-workbench-card">
           <div class="section-head">
@@ -2121,50 +2404,50 @@ onBeforeUnmount(() => {
               <div v-if="consultantChatLoading" class="empty-box">正在加载聊天记录...</div>
               <div v-else-if="!consultantChatMessages.length" class="empty-box">会员还没有留言，接入后可以主动问候。</div>
               <div v-else class="consultant-chat-list">
-                <article
-                  v-for="message in consultantChatMessages"
-                  :key="message.id"
-                  class="consultant-chat-row"
-                  :class="{ mine: message.senderRole === 'consultant' }"
-                >
-                  <div v-if="message.messageType === 'plan_card'" class="consultant-plan-card">
-                    <div class="consultant-plan-card-head">
-                      <span>方案通知</span>
-                      <em :class="{ paid: consultantChatPlanStatusLabel(message) === '会员已支付' }">
-                        {{ consultantChatPlanStatusLabel(message) }}
-                      </em>
-                    </div>
-                    <strong>调理方案已发送给会员</strong>
-                    <p v-if="consultantChatPlanRecord(message)?.planItems?.length">
-                      共 {{ consultantChatPlanRecord(message).planItems.length }} 项，
-                      {{ consultantChatPlanRecord(message).days || "--" }} 天，
-                      合计 {{ consultantChatPlanMoney(message) }}
-                    </p>
-                    <p v-else>会员端会收到可点击查看和支付的方案卡片。</p>
-                    <span>{{ formatHistoryDate(message.createdAt) }}</span>
-                  </div>
-                  <div v-else class="consultant-chat-bubble">
-                    <p v-if="message.messageType === 'text'">{{ message.textContent }}</p>
-                    <template v-else>
-                      <div
-                        v-for="attachment in message.attachments"
-                        :key="attachment.id || attachment.storageUrl"
-                        class="consultant-chat-attachment"
-                      >
-                        <img v-if="message.messageType === 'image'" :src="attachment.url" alt="客服图片" />
-                        <video v-else-if="message.messageType === 'video'" :src="attachment.url" controls playsinline />
-                        <audio v-else :src="attachment.url" controls />
+                <template v-for="item in consultantChatTimelineItems" :key="item.key">
+                  <div v-if="item.type === 'time'" class="consultant-chat-time-line">{{ item.label }}</div>
+                  <article
+                    v-else
+                    class="consultant-chat-row"
+                    :class="{ mine: item.message.senderRole === 'consultant' }"
+                  >
+                    <div v-if="item.message.messageType === 'plan_card'" class="consultant-plan-card">
+                      <div class="consultant-plan-card-head">
+                        <span>方案通知</span>
+                        <em :class="{ paid: consultantChatPlanStatusLabel(item.message) === '会员已支付' }">
+                          {{ consultantChatPlanStatusLabel(item.message) }}
+                        </em>
                       </div>
-                    </template>
-                    <span>{{ formatHistoryDate(message.createdAt) }}</span>
-                  </div>
-                </article>
+                      <strong>调理方案已发送给会员</strong>
+                      <p v-if="consultantChatPlanRecord(item.message)?.planItems?.length">
+                        共 {{ consultantChatPlanRecord(item.message).planItems.length }} 项，
+                        {{ consultantChatPlanRecord(item.message).days || "--" }} 天，
+                        合计 {{ consultantChatPlanMoney(item.message) }}
+                      </p>
+                      <p v-else>会员端会收到可点击查看和支付的方案卡片。</p>
+                    </div>
+                    <div v-else class="consultant-chat-bubble">
+                      <p v-if="item.message.messageType === 'text'">{{ item.message.textContent }}</p>
+                      <template v-else>
+                        <div
+                          v-for="attachment in item.message.attachments"
+                          :key="attachment.id || attachment.storageUrl"
+                          class="consultant-chat-attachment"
+                        >
+                          <img v-if="item.message.messageType === 'image'" :src="attachment.url" alt="客服图片" />
+                          <video v-else-if="item.message.messageType === 'video'" :src="attachment.url" controls playsinline />
+                          <audio v-else :src="attachment.url" controls />
+                        </div>
+                      </template>
+                    </div>
+                  </article>
+                </template>
               </div>
             </div>
 
             <div class="consultant-chat-composer">
               <textarea
-                v-model="consultantChatText"
+                v-model="activeConsultantChatText"
                 class="consultant-chat-input"
                 rows="3"
                 placeholder="输入回复内容，可按 Enter 发送"
@@ -2379,7 +2662,7 @@ onBeforeUnmount(() => {
           <p>养生茶饮按天计费，开几天就在日价基础上累加；滋补与药膳美食继续按件计费。</p>
         </div>
         <div class="board-search">
-          <input v-model="planForm.query" placeholder="搜索产品名、SKU、功效标签" />
+          <input v-model="planForm.query" placeholder="搜索产品名、产品编号、SKU、功效标签" />
           <select v-model="planForm.line">
             <option value="">全部产品线</option>
             <option value="药膳茶饮">药膳茶饮</option>
@@ -2419,7 +2702,7 @@ onBeforeUnmount(() => {
                     <span class="product-match" :class="{ addon: isAddonProduct(product) }">{{ productMatch(product) }}</span>
                   </div>
                   <div class="product-sub">
-                    {{ product.line || product.Line }}
+                    编号 {{ product.productNumber || product.ProductNumber || "--" }} · {{ product.line || product.Line }}
                     <span v-if="isAddonProduct(product)"> · 附品</span>
                   </div>
                   <div class="product-fit">
@@ -2453,7 +2736,7 @@ onBeforeUnmount(() => {
                     <span class="product-match" :class="{ addon: isAddonProduct(product) }">{{ productMatch(product) }}</span>
                   </div>
                   <div class="product-sub">
-                    {{ product.line || product.Line }}
+                    编号 {{ product.productNumber || product.ProductNumber || "--" }} · {{ product.line || product.Line }}
                     <span v-if="isAddonProduct(product)"> · 附品</span>
                   </div>
                   <div class="product-fit">
@@ -2581,6 +2864,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
     </template>
+    </template>
 
     <section v-else class="diary-follow-panel">
       <div class="section-head">
@@ -2657,6 +2941,8 @@ onBeforeUnmount(() => {
 }
 
 .operator-hero,
+.module-hero,
+.disabled-module-panel,
 .queue-panel,
 .reminder-panel,
 .video-card,
@@ -2840,6 +3126,49 @@ button.icon {
   padding: 14px 18px;
   font-weight: 700;
   color: #0f766e;
+}
+
+.module-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 20px 24px;
+}
+
+.module-hero h2 {
+  margin: 6px 0;
+  color: #0f172a;
+  font-size: 28px;
+}
+
+.hero-kicker {
+  color: #0f766e;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.module-hero p {
+  margin: 0;
+  color: #64748b;
+}
+
+.disabled-module-panel {
+  padding: 24px;
+}
+
+.disabled-module-panel .empty-box {
+  text-align: center;
+}
+
+.disabled-module-panel h3 {
+  margin: 0 0 8px;
+  color: #0f172a;
+}
+
+.disabled-module-panel p {
+  margin: 0;
+  color: #64748b;
 }
 
 .consultant-work-tabs {
@@ -3065,6 +3394,170 @@ button.icon {
   gap: 22px;
 }
 
+.wechat-chat-shell {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  min-height: 720px;
+  border-radius: 28px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow: 0 20px 42px rgba(15, 23, 42, 0.08);
+}
+
+.wechat-session-list {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  background: #f7f8fa;
+  border-right: 1px solid #e2e8f0;
+}
+
+.wechat-session-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 18px 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.wechat-session-head h3,
+.wechat-chat-head h3 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 22px;
+}
+
+.wechat-session-head p,
+.wechat-chat-head p {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.wechat-session-scroll {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.wechat-session-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  cursor: pointer;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.78);
+  transition: background 0.16s ease;
+}
+
+.wechat-session-item:hover,
+.wechat-session-item.active {
+  background: #ffffff;
+}
+
+.wechat-avatar {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #10b981, #0f766e);
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.wechat-session-copy {
+  min-width: 0;
+}
+
+.wechat-session-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wechat-session-title strong {
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wechat-session-title span,
+.wechat-session-copy small {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.wechat-session-copy p {
+  overflow: hidden;
+  margin: 5px 0 3px;
+  color: #64748b;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wechat-session-item em {
+  min-width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.wechat-chat-panel {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  min-height: 0;
+  background: #f3f5f7;
+}
+
+.wechat-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.wechat-chat-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  min-height: 0;
+  color: #64748b;
+}
+
+.wechat-chat-empty strong {
+  color: #0f172a;
+  font-size: 22px;
+}
+
+.wechat-chat-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  padding: 18px;
+  gap: 14px;
+}
+
 .queue-panel,
 .reminder-panel,
 .video-card,
@@ -3144,6 +3637,17 @@ button.icon {
   margin-top: 6px;
   color: #64748b;
   font-size: 15px;
+}
+
+.queue-unread {
+  display: inline-flex;
+  margin-top: 8px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 900;
 }
 
 .queue-actions {
@@ -3774,6 +4278,10 @@ button.icon {
   overflow-y: auto;
 }
 
+.wechat-chat-body .consultant-chat-window {
+  min-height: 0;
+}
+
 .consultant-chat-list {
   display: flex;
   flex-direction: column;
@@ -3783,6 +4291,16 @@ button.icon {
 .consultant-chat-row {
   display: flex;
   justify-content: flex-start;
+}
+
+.consultant-chat-time-line {
+  align-self: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .consultant-chat-row.mine {
@@ -4184,10 +4702,23 @@ button.icon {
   }
 }
 
+@media (max-width: 1100px) {
+  .wechat-chat-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .wechat-session-list {
+    max-height: 320px;
+    border-right: none;
+    border-bottom: 1px solid #e2e8f0;
+  }
+}
+
 @media (max-width: 960px) {
   .operator-hero,
   .section-head,
   .board-head,
+  .wechat-chat-head,
   .login-strip,
   .video-actions {
     flex-direction: column;
@@ -4211,6 +4742,16 @@ button.icon {
 
   .product-actions .ghost {
     width: 100%;
+  }
+
+  .wechat-chat-body {
+    padding: 12px;
+  }
+
+  .consultant-chat-bubble,
+  .consultant-plan-card {
+    max-width: 88%;
+    width: auto;
   }
 }
 </style>

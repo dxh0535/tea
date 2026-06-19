@@ -1,0 +1,991 @@
+[
+  {
+    "id": "constitution-test-20260527142555418-5758c4e17253407f8b",
+    "memberId": "admin-1",
+    "totalScoreMap": {
+      "PH": 2,
+      "QX": 3,
+      "YX": 6,
+      "YIN": 13,
+      "TS": 13,
+      "SR": 6,
+      "XY": 6,
+      "QY": 3,
+      "TB": 6
+    },
+    "baseScoreMap": {
+      "PH": 2,
+      "QX": 3,
+      "YX": 6,
+      "YIN": 11,
+      "TS": 9,
+      "SR": 6,
+      "XY": 6,
+      "QY": 3,
+      "TB": 6
+    },
+    "confirmScoreMap": {
+      "PH": 0,
+      "QX": 0,
+      "YX": 0,
+      "YIN": 2,
+      "TS": 4,
+      "SR": 0,
+      "XY": 0,
+      "QY": 0,
+      "TB": 0
+    },
+    "mainConstitutionCode": "YIN",
+    "mainConstitutionName": "\u9634\u865A\u8D28",
+    "mixedConstitutionCodes": [
+      "TS"
+    ],
+    "tendencyConstitutionCodes": [
+      "YX",
+      "SR"
+    ],
+    "confidenceLevel": "\u517C\u5939\u660E\u663E",
+    "confidenceText": "\u4F60\u7684\u4F53\u8D28\u4E0D\u662F\u5355\u4E00\u7C7B\u578B\uFF0C\u591A\u4E2A\u4F53\u8D28\u7279\u5F81\u63A5\u8FD1\uFF0C\u5EFA\u8BAE\u7ED3\u5408\u820C\u8C61\u3001\u9762\u8272\u3001\u7761\u7720\u3001\u5927\u4FBF\u8FDB\u4E00\u6B65\u786E\u8BA4\u3002",
+    "repeatedWithin30Days": false,
+    "createdAt": "2026-05-27T14:25:55.4187265Z",
+    "answers": [
+      {
+        "questionId": "B001",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "TS": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B002",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "QX": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B003",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "TS": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B004",
+        "questionType": "BASE",
+        "optionKey": "E",
+        "scoreMap": {
+          "QY": 2
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B005",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "SR": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B006",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B007",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "TS": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B008",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B009",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B010",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B011",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B012",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 2,
+          "QY": 1
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B013",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "SR": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B014",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B015",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "XY": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B016",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "XY": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B017",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "TB": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "B018",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "TB": 3
+        },
+        "createdAt": "2026-05-27T14:25:55.4166089Z"
+      },
+      {
+        "questionId": "C_YIN_01",
+        "questionType": "CONFIRM",
+        "optionKey": "NO",
+        "scoreMap": {},
+        "createdAt": "2026-05-27T14:25:55.4173153Z"
+      },
+      {
+        "questionId": "C_YIN_02",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "YIN": 2
+        },
+        "createdAt": "2026-05-27T14:25:55.4173153Z"
+      },
+      {
+        "questionId": "C_TS_01",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "TS": 2
+        },
+        "createdAt": "2026-05-27T14:25:55.4173153Z"
+      },
+      {
+        "questionId": "C_TS_02",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "TS": 2
+        },
+        "createdAt": "2026-05-27T14:25:55.4173153Z"
+      }
+    ]
+  },
+  {
+    "id": "constitution-test-20260527142915554-12cc7b48efbe4bb9b3",
+    "memberId": "admin-1",
+    "totalScoreMap": {
+      "PH": 2,
+      "QX": 2,
+      "YX": 3,
+      "YIN": 18,
+      "TS": 6,
+      "SR": 6,
+      "XY": 6,
+      "QY": 4,
+      "TB": 13
+    },
+    "baseScoreMap": {
+      "PH": 2,
+      "QX": 2,
+      "YX": 3,
+      "YIN": 14,
+      "TS": 6,
+      "SR": 6,
+      "XY": 6,
+      "QY": 4,
+      "TB": 9
+    },
+    "confirmScoreMap": {
+      "PH": 0,
+      "QX": 0,
+      "YX": 0,
+      "YIN": 4,
+      "TS": 0,
+      "SR": 0,
+      "XY": 0,
+      "QY": 0,
+      "TB": 4
+    },
+    "mainConstitutionCode": "YIN",
+    "mainConstitutionName": "\u9634\u865A\u8D28",
+    "mixedConstitutionCodes": [
+      "TB"
+    ],
+    "tendencyConstitutionCodes": [
+      "TS",
+      "SR"
+    ],
+    "confidenceLevel": "\u9AD8",
+    "confidenceText": "\u4F60\u7684\u4E3B\u4F53\u8D28\u7279\u5F81\u6BD4\u8F83\u660E\u663E\u3002",
+    "repeatedWithin30Days": true,
+    "createdAt": "2026-05-27T14:29:15.5544901Z",
+    "answers": [
+      {
+        "questionId": "B001",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "TS": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B002",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "TS": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B003",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "QX": 2
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B004",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "SR": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B005",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B006",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B007",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B008",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B009",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "TB": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B010",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B011",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "QY": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B012",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 2,
+          "QY": 1
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B013",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B014",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "SR": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B015",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "XY": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B016",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "XY": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B017",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "TB": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "B018",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "TB": 3
+        },
+        "createdAt": "2026-05-27T14:29:15.5495213Z"
+      },
+      {
+        "questionId": "C_YIN_01",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "YIN": 2
+        },
+        "createdAt": "2026-05-27T14:29:15.5495826Z"
+      },
+      {
+        "questionId": "C_YIN_02",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "YIN": 2
+        },
+        "createdAt": "2026-05-27T14:29:15.5495826Z"
+      },
+      {
+        "questionId": "C_TB_01",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "TB": 2
+        },
+        "createdAt": "2026-05-27T14:29:15.5495826Z"
+      },
+      {
+        "questionId": "C_TB_02",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "TB": 2
+        },
+        "createdAt": "2026-05-27T14:29:15.5495826Z"
+      }
+    ]
+  },
+  {
+    "id": "constitution-test-20260527142953869-0dc7e008e2a04b95ac",
+    "memberId": "admin-1",
+    "totalScoreMap": {
+      "PH": 6,
+      "QX": 9,
+      "YX": 3,
+      "YIN": 5,
+      "TS": 6,
+      "SR": 7,
+      "XY": 6,
+      "QY": 3,
+      "TB": 6
+    },
+    "baseScoreMap": {
+      "PH": 6,
+      "QX": 9,
+      "YX": 3,
+      "YIN": 5,
+      "TS": 6,
+      "SR": 7,
+      "XY": 6,
+      "QY": 3,
+      "TB": 6
+    },
+    "confirmScoreMap": {
+      "PH": 0,
+      "QX": 0,
+      "YX": 0,
+      "YIN": 0,
+      "TS": 0,
+      "SR": 0,
+      "XY": 0,
+      "QY": 0,
+      "TB": 0
+    },
+    "mainConstitutionCode": "UNSET",
+    "mainConstitutionName": "\u6682\u672A\u5F62\u6210\u660E\u663E\u5355\u4E00\u4F53\u8D28",
+    "mixedConstitutionCodes": [],
+    "tendencyConstitutionCodes": [
+      "QX"
+    ],
+    "confidenceLevel": "\u517C\u5939\u660E\u663E",
+    "confidenceText": "\u4F60\u7684\u4F53\u8D28\u4E0D\u662F\u5355\u4E00\u7C7B\u578B\uFF0C\u591A\u4E2A\u4F53\u8D28\u7279\u5F81\u63A5\u8FD1\uFF0C\u5EFA\u8BAE\u7ED3\u5408\u820C\u8C61\u3001\u9762\u8272\u3001\u7761\u7720\u3001\u5927\u4FBF\u8FDB\u4E00\u6B65\u786E\u8BA4\u3002",
+    "repeatedWithin30Days": true,
+    "createdAt": "2026-05-27T14:29:53.8697745Z",
+    "answers": [
+      {
+        "questionId": "B001",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "TS": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B002",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B003",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "TS": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B004",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B005",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "SR": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B006",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B007",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "QX": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B008",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "QX": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B009",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "QX": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B010",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B011",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "QY": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B012",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B013",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "SR": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B014",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "YIN": 2,
+          "SR": 1
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B015",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "XY": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B016",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "XY": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B017",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "TB": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "B018",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "TB": 3
+        },
+        "createdAt": "2026-05-27T14:29:53.8693746Z"
+      },
+      {
+        "questionId": "C_QX_01",
+        "questionType": "CONFIRM",
+        "optionKey": "NO",
+        "scoreMap": {},
+        "createdAt": "2026-05-27T14:29:53.8694121Z"
+      },
+      {
+        "questionId": "C_QX_02",
+        "questionType": "CONFIRM",
+        "optionKey": "NO",
+        "scoreMap": {},
+        "createdAt": "2026-05-27T14:29:53.8694121Z"
+      },
+      {
+        "questionId": "C_SR_01",
+        "questionType": "CONFIRM",
+        "optionKey": "NO",
+        "scoreMap": {},
+        "createdAt": "2026-05-27T14:29:53.8694121Z"
+      },
+      {
+        "questionId": "C_SR_02",
+        "questionType": "CONFIRM",
+        "optionKey": "NO",
+        "scoreMap": {},
+        "createdAt": "2026-05-27T14:29:53.8694121Z"
+      }
+    ]
+  },
+  {
+    "id": "constitution-test-20260530010856651-d41b62ebcb2141f1a5",
+    "memberId": "member-4",
+    "totalScoreMap": {
+      "PH": 12,
+      "QX": 10,
+      "YX": 19,
+      "YIN": 3,
+      "TS": 3,
+      "SR": 6,
+      "XY": 3,
+      "QY": 0,
+      "TB": 0
+    },
+    "baseScoreMap": {
+      "PH": 12,
+      "QX": 6,
+      "YX": 15,
+      "YIN": 3,
+      "TS": 3,
+      "SR": 6,
+      "XY": 3,
+      "QY": 0,
+      "TB": 0
+    },
+    "confirmScoreMap": {
+      "PH": 0,
+      "QX": 4,
+      "YX": 4,
+      "YIN": 0,
+      "TS": 0,
+      "SR": 0,
+      "XY": 0,
+      "QY": 0,
+      "TB": 0
+    },
+    "mainConstitutionCode": "YX",
+    "mainConstitutionName": "\u9633\u865A\u8D28",
+    "mixedConstitutionCodes": [
+      "QX"
+    ],
+    "tendencyConstitutionCodes": [
+      "SR"
+    ],
+    "confidenceLevel": "\u9AD8",
+    "confidenceText": "\u4F60\u7684\u4E3B\u4F53\u8D28\u7279\u5F81\u6BD4\u8F83\u660E\u663E\u3002",
+    "repeatedWithin30Days": false,
+    "createdAt": "2026-05-30T01:08:56.6512932Z",
+    "answers": [
+      {
+        "questionId": "B001",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B002",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "TS": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B003",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "SR": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B004",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B005",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B006",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B007",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "QX": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B008",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "QX": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B009",
+        "questionType": "BASE",
+        "optionKey": "C",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B010",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B011",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "YIN": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B012",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B013",
+        "questionType": "BASE",
+        "optionKey": "D",
+        "scoreMap": {
+          "SR": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B014",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "YX": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B015",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B016",
+        "questionType": "BASE",
+        "optionKey": "B",
+        "scoreMap": {
+          "XY": 3
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B017",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "B018",
+        "questionType": "BASE",
+        "optionKey": "A",
+        "scoreMap": {
+          "PH": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6481161Z"
+      },
+      {
+        "questionId": "C_YX_01",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "YX": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6492288Z"
+      },
+      {
+        "questionId": "C_YX_02",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "YX": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6492288Z"
+      },
+      {
+        "questionId": "C_QX_01",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "QX": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6492288Z"
+      },
+      {
+        "questionId": "C_QX_02",
+        "questionType": "CONFIRM",
+        "optionKey": "YES",
+        "scoreMap": {
+          "QX": 2
+        },
+        "createdAt": "2026-05-30T01:08:56.6492288Z"
+      }
+    ]
+  }
+]

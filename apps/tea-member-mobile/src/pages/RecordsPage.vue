@@ -14,11 +14,15 @@ export default {
 </script>
 
 <template>
-<div class="phone-shell">
-  <section class="record-page-card">
+<div class="phone-shell records-page-shell">
+  <section class="record-page-card records-page-card">
     <div class="page-head">
-      <div><div class="eyebrow">调理记录</div></div>
-      <button class="ghost small" @click="navigate('/')">返回我要食疗</button>
+      <div>
+        <div class="eyebrow">调理记录</div>
+        <h1>我的调理档案</h1>
+        <p>查看食疗方案、订单与周期记录</p>
+      </div>
+      <button class="ghost small" @click="navigate('/products')">返回四季养生</button>
     </div>
 
     <section v-if="historyRecords.length" class="info-card detail-card therapy-summary-card">

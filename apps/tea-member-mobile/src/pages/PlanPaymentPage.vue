@@ -21,7 +21,6 @@ export default {
         <div class="eyebrow">调理方案</div>
         <h2>确认方案与支付</h2>
       </div>
-      <button class="ghost small" @click="navigate('/online-chat')">返回在线咨询</button>
     </div>
 
     <template v-if="selectedPlanPaymentRecord?.planItems?.length">
@@ -84,6 +83,7 @@ export default {
           <div v-if="selectedPlanPaymentRecord.paymentStatus === 'pending'" class="wallet-payment-panel">
             <div class="payment-method-title">支付方式</div>
             <button
+              v-if="walletPaymentEnabled"
               class="payment-method-row wallet"
               :class="{ selected: walletPaymentSelected }"
               type="button"
@@ -103,7 +103,7 @@ export default {
                 <em>需在线支付 {{ formatCurrency(pendingPaymentExternalAmount) }}</em>
               </span>
             </div>
-            <p class="wallet-page-tip">余额不足时，将自动组合在线支付。</p>
+            <p v-if="walletPaymentEnabled" class="wallet-page-tip">余额不足时，将自动组合在线支付。</p>
           </div>
 
           <button v-if="selectedPlanPaymentRecord.paymentStatus === 'pending'" class="primary wide pay-button" :disabled="busy" @click="pay">立即支付</button>

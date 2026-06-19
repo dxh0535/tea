@@ -15,7 +15,9 @@ public sealed class TeaService(
     IOptions<SessionPresenceOptions> sessionPresenceOptions,
     ILogger<TeaService> logger)
 {
-    private const int DefaultSearchTeaDrinkDays = 15;
+    private const int DefaultSearchTeaDrinkDays = 20;
+    private const string DefaultTreatmentCyclePromptText = "客服将根据您的情况给您联系，调整调理周期。";
+    private const string OnlineChatAutoReplySenderId = "online-chat-auto-reply";
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -25,14 +27,31 @@ public sealed class TeaService(
         return new
         {
             Consultants = state.Consultants.Select(item => new { item.Id, item.Name, item.Account, item.Status }),
-            Categories = state.Categories,
+            Categories = state.Categories.Select(CloneCategoryWithDefaultLogo).ToList(),
+            HomeCategorySections = BuildHomeCategorySectionsResponse(state),
             ProductStats = state.Products.GroupBy(item => item.Line).ToDictionary(group => group.Key, group => group.Count()),
             MembershipLevels = state.MembershipLevels,
             AdminAccount = new { Account = "admin" },
             MemberHome = new
             {
-                HideUnpaidPlanAfterHours = memberHomeOptions.Value.HideUnpaidPlanAfterHours
+                HideUnpaidPlanAfterHours = memberHomeOptions.Value.HideUnpaidPlanAfterHours,
+                BackgroundImageUrl = state.MemberHomeSettings.BackgroundImageUrl,
+                BrandLogoImageUrl = state.MemberHomeSettings.BrandLogoImageUrl,
+                BrandName = state.MemberHomeSettings.BrandName,
+                BrandDescription = state.MemberHomeSettings.BrandDescription
             },
+            ConsultationSettings = new
+            {
+                state.ConsultationSettings.LiveVideoEnabled,
+                state.ConsultationSettings.OnlineChatWelcomeMessage
+            },
+            PaymentSettings = new
+            {
+                state.PaymentSettings.WalletPaymentEnabled
+            },
+            TreatmentCycleSettings = BuildTreatmentCycleSettingsResponse(state),
+            MallBulkDiscountSettings = BuildMallBulkDiscountSettingsResponse(state),
+            TeaAddonGiftSettings = BuildTeaAddonGiftSettingsResponse(state),
             PublicEndpoints = new
             {
                 MemberApp = publicEndpointsOptions.Value.MemberApp,
@@ -324,6 +343,7 @@ public sealed class TeaService(
                     SecondaryCategoryId = item.Secondary.Id,
                     SecondaryCategoryName = item.Secondary.Name,
                     SecondaryDescription = item.Secondary.Description,
+                    SecondaryLogoImageUrl = item.Secondary.LogoImageUrl,
                     TongueImageUrl = item.Secondary.TongueImageUrl,
                     TongueDescription = item.Secondary.TongueDescription,
                     MatchedCommonSymptoms = item.MatchedCommonSymptoms.Select(symptom => new
@@ -364,6 +384,7 @@ public sealed class TeaService(
                 item.SecondaryCategoryId,
                 item.SecondaryCategoryName,
                 item.SecondaryDescription,
+                item.SecondaryLogoImageUrl,
                 item.TongueImageUrl,
                 item.TongueDescription,
                 item.MatchedCommonSymptoms,
@@ -394,7 +415,7 @@ public sealed class TeaService(
         var state = await store.LoadAsync();
         var normalizedPrimaryId = NormalizeOptionalText(primaryCategoryId);
         var normalizedSecondaryId = NormalizeOptionalText(secondaryCategoryId);
-        var normalizedLimit = Math.Clamp(limit <= 0 ? 6 : limit, 1, 12);
+        var normalizedLimit = Math.Clamp(limit <= 0 ? 6 : limit, 1, 100);
 
         var published = state.CustomerFeedbacks
             .Where(item => item.Active && item.Featured)
@@ -426,7 +447,7 @@ public sealed class TeaService(
             .Select(item => MapMemberCustomerFeedbackCard(state, item))
             .ToList();
 
-        return new { Items = items };
+        return new { Items = items, TotalCount = source.Count() };
     }
 
     public async Task<object> GetMemberCustomerFeedbackDetailAsync(string feedbackId)
@@ -520,6 +541,7 @@ public sealed class TeaService(
             feedback.CreatedAt = DateTime.UtcNow;
             feedback.UpdatedAt = feedback.CreatedAt;
             state.CustomerFeedbacks.Add(feedback);
+            ReplaceCustomerFeedbackMedia(state, feedback.Id, request.Media);
             AddLog(state, "customer-feedback.create", new() { ["feedbackId"] = feedback.Id, ["title"] = feedback.Title });
             return feedback;
         });
@@ -538,16 +560,16 @@ public sealed class TeaService(
             existing.AgeRange = updated.AgeRange;
             existing.DirectionText = updated.DirectionText;
             existing.CycleText = updated.CycleText;
+            existing.StartTreatmentAt = updated.StartTreatmentAt;
             existing.Title = updated.Title;
             existing.Summary = updated.Summary;
             existing.Content = updated.Content;
             existing.EffectTags = updated.EffectTags;
-            existing.CoverImageUrl = updated.CoverImageUrl;
-            existing.VideoUrl = updated.VideoUrl;
             existing.SortOrder = updated.SortOrder;
             existing.Featured = updated.Featured;
             existing.Active = updated.Active;
             existing.UpdatedAt = DateTime.UtcNow;
+            ReplaceCustomerFeedbackMedia(state, existing.Id, request.Media);
             AddLog(state, "customer-feedback.update", new() { ["feedbackId"] = existing.Id, ["title"] = existing.Title });
             return existing;
         });
@@ -570,19 +592,72 @@ public sealed class TeaService(
             var feedback = state.CustomerFeedbacks.FirstOrDefault(item => string.Equals(item.Id, feedbackId, StringComparison.OrdinalIgnoreCase))
                 ?? throw new KeyNotFoundException();
             state.CustomerFeedbacks.Remove(feedback);
+            state.CustomerFeedbackMedia.RemoveAll(item => string.Equals(item.FeedbackId, feedback.Id, StringComparison.OrdinalIgnoreCase));
             AddLog(state, "customer-feedback.delete", new() { ["feedbackId"] = feedback.Id, ["title"] = feedback.Title });
             return 0;
         });
     }
 
-    public async Task<object> GetQueueAsync()
+    public async Task<object> UploadCustomerFeedbackMediaAsync(CustomerFeedbackMediaUploadRequest request)
+    {
+        var mediaType = NormalizeCustomerFeedbackMediaType(request.MediaType);
+        var mediaStage = NormalizeCustomerFeedbackMediaStage(request.MediaStage);
+        if (string.IsNullOrWhiteSpace(mediaType))
+        {
+            throw new InvalidOperationException("不支持的客户反馈媒体类型。");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.DataUrl))
+        {
+            throw new InvalidOperationException("请先选择要上传的文件。");
+        }
+
+        if (string.Equals(mediaType, "image", StringComparison.OrdinalIgnoreCase) &&
+            !request.DataUrl.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("客户反馈图片仅支持图片文件。");
+        }
+
+        if (string.Equals(mediaType, "video", StringComparison.OrdinalIgnoreCase) &&
+            !request.DataUrl.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("客户反馈视频仅支持视频文件。");
+        }
+
+        var bytes = DecodeDataUrl(request.DataUrl);
+        var extension = ResolveProductMediaExtension(mediaType, request.DataUrl);
+        var contentType = ResolveProductMediaContentType(mediaType, request.DataUrl);
+        var storageUrl = NormalizeLimitedText(
+            await SaveCustomerFeedbackMediaFileAsync(mediaType, bytes, extension, contentType),
+            500,
+            "客户反馈媒体地址");
+
+        return new
+        {
+            Media = new
+            {
+                MediaType = mediaType,
+                MediaStage = mediaStage,
+                StorageUrl = storageUrl
+            }
+        };
+    }
+
+    public async Task<object> GetQueueAsync(string? serviceMode = null)
     {
         await CleanupStaleQueuedSessionsAsync();
         var state = await store.LoadAsync();
+        var normalizedServiceMode = serviceMode?.Trim();
+        var onlineChatPresenceThreshold = DateTime.UtcNow.AddSeconds(-Math.Max(5, sessionPresenceOptions.Value.QueuedHeartbeatTimeoutSeconds));
         return new
         {
             Queue = state.Sessions
                 .Where(item => item.Status is "queued" or "active")
+                .Where(item => string.IsNullOrWhiteSpace(normalizedServiceMode) ||
+                    string.Equals(item.ServiceMode, normalizedServiceMode, StringComparison.OrdinalIgnoreCase))
+                .Where(item =>
+                    !string.Equals(item.ServiceMode, "online_chat", StringComparison.OrdinalIgnoreCase) ||
+                    (item.LastMemberHeartbeatAt.HasValue && item.LastMemberHeartbeatAt.Value >= onlineChatPresenceThreshold))
                 .OrderBy(item => item.QueuedAt)
                 .Select(item => Bundle(state, item))
                 .ToList()
@@ -595,6 +670,12 @@ public sealed class TeaService(
         await _gate.WaitAsync();
         try
         {
+            var state = await store.LoadAsync();
+            if (!state.ConsultationSettings.LiveVideoEnabled)
+            {
+                throw new InvalidOperationException("视频接诊暂未开启，请选择在线咨询。");
+            }
+
             session = await store.CreateSessionAsync(memberId, "live_video", null);
         }
         finally
@@ -616,6 +697,7 @@ public sealed class TeaService(
     public async Task<SessionBundle> ApplyOnlineChatAsync(string memberId)
     {
         ConsultationSession session;
+        SessionChatMessage? welcomeMessage = null;
         await _gate.WaitAsync();
         try
         {
@@ -627,12 +709,21 @@ public sealed class TeaService(
                     item.Status is "queued" or "active")
                 .OrderByDescending(item => item.QueuedAt)
                 .FirstOrDefault() ?? await store.CreateSessionAsync(memberId, "online_chat", "在线客服");
+            welcomeMessage = await store.EnsureOnlineChatWelcomeMessageAsync(
+                session.Id,
+                state.ConsultationSettings.OnlineChatWelcomeMessage,
+                OnlineChatAutoReplySenderId);
         }
         finally
         {
             _gate.Release();
         }
 
+        if (welcomeMessage is not null)
+        {
+            await realtimeNotifier.NotifyChatMessageAsync(session.Id, welcomeMessage);
+        }
+        await store.TouchQueuedSessionHeartbeatAsync(session.Id, memberId);
         await NotifySessionChangedAsync(session.Id, notifyConsultants: true);
         return await GetSessionAsync(session.Id);
     }
@@ -680,6 +771,17 @@ public sealed class TeaService(
         {
             throw new KeyNotFoundException();
         }
+    }
+
+    public async Task MarkOnlineChatOfflineAsync(string sessionId, string memberId)
+    {
+        var session = await store.MarkOnlineChatOfflineAsync(sessionId, memberId);
+        if (session is null)
+        {
+            throw new KeyNotFoundException();
+        }
+
+        await realtimeNotifier.NotifyConsultantQueueChangedAsync(session.Id, session.MemberId);
     }
 
     public async Task<SessionBundle> AcceptAsync(string sessionId, string consultantId)
@@ -793,7 +895,8 @@ public sealed class TeaService(
         string? primaryCategoryId = null,
         string? secondaryCategoryId = null,
         string? extraSymptomIds = null,
-        bool applyDiagnosisFilter = true)
+        bool applyDiagnosisFilter = true,
+        string? extraMatchMode = null)
     {
         await CleanupStaleQueuedSessionsAsync();
         var state = await store.LoadAsync();
@@ -813,6 +916,7 @@ public sealed class TeaService(
         var resolvedExtraSymptomIds = applyDiagnosisFilter
             ? ResolveSelectedExtraSymptomIds(state, resolvedSecondaryCategoryId, extraSymptomIds, diagnosis)
             : ParseDelimitedValues(extraSymptomIds);
+        var matchAnyExtraSymptom = string.Equals(extraMatchMode?.Trim(), "any", StringComparison.OrdinalIgnoreCase);
         var extraSymptomLookup = CreateExtraSymptomLookup(state);
         var shouldApplyDiseaseFilter = applyDiagnosisFilter && (
             !string.IsNullOrWhiteSpace(resolvedPrimaryCategoryId) ||
@@ -835,7 +939,7 @@ public sealed class TeaService(
 
                 if (string.IsNullOrWhiteSpace(query)) return true;
 
-                var haystack = $"{item.Name} {item.Sku} {string.Join(' ', item.Tags)} {item.Line} {string.Join(' ', itemExtraSymptomNames)}";
+                var haystack = $"{item.Name} {item.Sku} {item.ProductNumber} {string.Join(' ', item.Tags)} {item.Line} {string.Join(' ', itemExtraSymptomNames)}";
                 return haystack.Contains(query, StringComparison.OrdinalIgnoreCase);
             })
             .Select(item =>
@@ -857,6 +961,7 @@ public sealed class TeaService(
                 {
                     item.Id,
                     item.Sku,
+                    item.ProductNumber,
                     item.Name,
                     item.Line,
                     item.SortOrder,
@@ -883,7 +988,9 @@ public sealed class TeaService(
                 {
                     if (!applyDiagnosisFilter || !shouldApplyDiseaseFilter) return true;
                     if (item.ProductRole == "primary") return true;
-                    return item.AddonFullyMatched;
+                    return matchAnyExtraSymptom
+                        ? item.MatchedExtraSymptomCount > 0
+                        : item.AddonFullyMatched;
                 })
             .OrderBy(item => item.ProductRole == "addon" ? 1 : 0)
             .ThenByDescending(item => item.MatchedExtraSymptomCount)
@@ -985,7 +1092,7 @@ public sealed class TeaService(
                 Id = category.Id,
                 Name = category.Name,
                 Description = category.Description,
-                LogoImageUrl = category.LogoImageUrl,
+                LogoImageUrl = ResolveDefaultCategoryLogoImageUrl(category),
                 HomeGroup = NormalizePrimaryCategoryHomeGroup(category.HomeGroup),
                 FunctionDescriptionEnabled = category.FunctionDescriptionEnabled,
                 FunctionDescriptionHtml = category.FunctionDescriptionHtml,
@@ -1003,8 +1110,10 @@ public sealed class TeaService(
                         Id = child.Id,
                         Name = child.Name,
                         Description = child.Description,
+                        LogoImageUrl = child.LogoImageUrl,
                         TongueImageUrl = child.TongueImageUrl,
                         TongueDescription = child.TongueDescription,
+                        TongueImageIsUniqueDiagnosis = child.TongueImageIsUniqueDiagnosis,
                         SortOrder = child.SortOrder,
                         Active = child.Active,
                         CommonSymptoms = child.CommonSymptoms
@@ -1016,6 +1125,11 @@ public sealed class TeaService(
                             .Where(symptom => string.IsNullOrWhiteSpace(query) || symptom.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
                             .OrderBy(symptom => symptom.SortOrder)
                             .ThenBy(symptom => symptom.Id)
+                            .ToList(),
+                        TeaSolutions = state.TeaTreatmentSolutions
+                            .Where(solution => string.Equals(solution.SecondaryCategoryId, child.Id, StringComparison.OrdinalIgnoreCase))
+                            .OrderBy(solution => solution.SortOrder)
+                            .ThenBy(solution => solution.CreatedAt)
                             .ToList()
                     })
                     .ToList()
@@ -1026,7 +1140,25 @@ public sealed class TeaService(
 
         return new
         {
-            Categories = categories
+            Categories = categories,
+            HomeCategorySections = state.HomeCategorySections
+                .OrderBy(item => item.SortOrder)
+                .ThenBy(item => item.Id)
+                .ToList(),
+            TeaProductOptions = state.Products
+                .Where(item => item.Active && IsCustomTeaProduct(item) && ResolveProductRole(item) == "primary")
+                .OrderBy(item => item.SecondaryCategoryId)
+                .ThenBy(item => item.SortOrder)
+                .ThenBy(item => item.Name)
+                .Select(item => new
+                {
+                    item.Id,
+                    item.Name,
+                    item.Price,
+                    item.PrimaryCategoryId,
+                    item.SecondaryCategoryId
+                })
+                .ToList()
         };
     }
 
@@ -1054,7 +1186,8 @@ public sealed class TeaService(
 
                 if (string.IsNullOrWhiteSpace(query)) return true;
 
-                var haystack = $"{item.Name} {item.Sku} {item.Line} {string.Join(' ', item.Tags)}";
+                var ingredientNames = string.Join(' ', item.Ingredients.Select(ingredient => ingredient.MaterialName));
+                var haystack = $"{item.Name} {item.Sku} {item.ProductNumber} {item.Line} {string.Join(' ', item.Tags)} {ingredientNames}";
                 return haystack.Contains(query, StringComparison.OrdinalIgnoreCase);
             })
             .OrderBy(item => item.ExtraSymptomIds.Count > 0 ? 1 : 0)
@@ -1071,6 +1204,7 @@ public sealed class TeaService(
                 {
                     item.Id,
                     item.Sku,
+                    item.ProductNumber,
                     item.Name,
                     item.Line,
                     item.Price,
@@ -1096,7 +1230,9 @@ public sealed class TeaService(
                     ProductRoleLabel = ResolveProductRole(item) == "addon" ? "附品" : "主品",
                     CoverImageUrl = cover?.StorageUrl ?? string.Empty,
                     GalleryImageCount = galleryCount,
-                    HasVideo = hasVideo
+                    HasVideo = hasVideo,
+                    IngredientCount = item.Ingredients.Count,
+                    Ingredients = MapProductIngredients(item.Ingredients)
                 };
             })
             .ToList();
@@ -1118,7 +1254,19 @@ public sealed class TeaService(
                 HomeRecommended = products.Count(item => item.HomeRecommended)
             },
             Pagination = BuildPagination(normalizedPage, normalizedPageSize, totalCount),
-            Products = pagedProducts
+            Products = pagedProducts,
+            IngredientMaterials = state.FoodMedicineMaterials
+                .OrderBy(item => item.SortOrder)
+                .ThenBy(item => item.Name)
+                .Select(item => new
+                {
+                    item.Id,
+                    item.Name,
+                    item.Category,
+                    item.OfficialSourceBatch,
+                    item.Active
+                })
+                .ToList()
         };
     }
 
@@ -1149,7 +1297,7 @@ public sealed class TeaService(
         var normalizedLimit = Math.Clamp(limit <= 0 ? 6 : limit, 1, 12);
 
         var products = state.Products
-            .Where(item => item.Active && item.HomeRecommended)
+            .Where(item => IsMallProduct(item) && item.HomeRecommended)
             .OrderBy(item => item.HomeRecommendSortOrder <= 0 ? 999 : item.HomeRecommendSortOrder)
             .ThenBy(item => item.SortOrder)
             .ThenBy(item => item.CreatedAt)
@@ -1163,17 +1311,190 @@ public sealed class TeaService(
         };
     }
 
+    public async Task<object> GetMemberMallProductsAsync(string? line, string? query, string? sort, int page, int pageSize)
+    {
+        var state = await store.LoadAsync();
+        var productMediaLookup = BuildProductMediaLookup(state);
+        var (normalizedPage, normalizedPageSize) = NormalizePagination(page, pageSize);
+        var normalizedLine = line?.Trim() ?? string.Empty;
+        var normalizedQuery = query?.Trim() ?? string.Empty;
+        var normalizedSort = (sort?.Trim() ?? string.Empty).ToLowerInvariant();
+        var paidPackCounts = BuildPaidProductPackCounts(state);
+
+        var filteredProducts = state.Products
+            .Where(item =>
+            {
+                if (!IsMallProduct(item)) return false;
+                if (!string.IsNullOrWhiteSpace(normalizedLine) && !string.Equals(item.Line, normalizedLine, StringComparison.OrdinalIgnoreCase)) return false;
+                if (string.IsNullOrWhiteSpace(normalizedQuery)) return true;
+
+                var haystack = $"{item.Name} {item.Sku} {item.ProductNumber} {item.Line} {item.SuitableFor} {item.Contraindications} {string.Join(' ', item.Tags)}";
+                return haystack.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase);
+            })
+            .ToList();
+
+        var orderedProducts = normalizedSort switch
+        {
+            "sales_desc" => filteredProducts
+                .OrderByDescending(item => Math.Max(0, item.BaseSalesCount) + (paidPackCounts.TryGetValue(item.Id, out var paidCount) ? Math.Max(0, paidCount) : 0))
+                .ThenBy(item => item.SortOrder)
+                .ThenBy(item => item.CreatedAt),
+            "price_asc" => filteredProducts
+                .OrderBy(item => item.Price)
+                .ThenBy(item => item.SortOrder)
+                .ThenBy(item => item.CreatedAt),
+            "price_desc" => filteredProducts
+                .OrderByDescending(item => item.Price)
+                .ThenBy(item => item.SortOrder)
+                .ThenBy(item => item.CreatedAt),
+            _ => filteredProducts
+                .OrderBy(item => item.SortOrder)
+                .ThenBy(item => item.CreatedAt)
+        };
+
+        var totalCount = filteredProducts.Count;
+        var products = orderedProducts
+            .Skip((normalizedPage - 1) * normalizedPageSize)
+            .Take(normalizedPageSize)
+            .Select(item => MapMemberProductCard(state, productMediaLookup, item))
+            .ToList();
+
+        return new
+        {
+            Lines = MallProductLines,
+            Pagination = BuildPagination(normalizedPage, normalizedPageSize, totalCount),
+            Products = products
+        };
+    }
+
     public async Task<object> GetMemberProductDetailAsync(string productId)
     {
         var state = await store.LoadAsync();
         var product = state.Products.FirstOrDefault(item =>
-                item.Active && string.Equals(item.Id, productId, StringComparison.OrdinalIgnoreCase))
+                IsMallProduct(item) && string.Equals(item.Id, productId, StringComparison.OrdinalIgnoreCase))
             ?? throw new KeyNotFoundException();
+        return BuildMemberProductDetail(state, product, isTeaDrink: false);
+    }
+
+    public async Task<object> GetMemberTeaSolutionsAsync(string secondaryCategoryId)
+    {
+        var state = await store.LoadAsync();
+        _ = FindSecondaryCategory(state, secondaryCategoryId);
+        var productMediaLookup = BuildProductMediaLookup(state);
+
+        var solutions = state.TeaTreatmentSolutions
+            .Where(item => item.Active && string.Equals(item.SecondaryCategoryId, secondaryCategoryId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.CreatedAt)
+            .Select(item => MapTeaTreatmentSolution(state, productMediaLookup, item))
+            .ToList();
+
+        return new
+        {
+            SecondaryCategoryId = secondaryCategoryId,
+            Solutions = solutions
+        };
+    }
+
+    public async Task<object> GetMemberNodulePolypConstitutionPlansAsync(string secondaryCategoryId)
+    {
+        var state = await store.LoadAsync();
+        var primary = state.Categories.FirstOrDefault(category =>
+            category.Active &&
+            string.Equals(category.HomeGroup, "nodule_polyp", StringComparison.OrdinalIgnoreCase) &&
+            category.Children.Any(child => string.Equals(child.Id, secondaryCategoryId, StringComparison.OrdinalIgnoreCase)));
+
+        var secondary = primary?.Children.FirstOrDefault(child =>
+            child.Active &&
+            string.Equals(child.Id, secondaryCategoryId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new KeyNotFoundException();
+
+        var constitutionLookup = state.ConstitutionTypes
+            .ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
+
+        var plans = state.SyndromeChildConstitutionPlans
+            .Where(item =>
+                item.Active &&
+                string.Equals(item.SecondaryCategoryId, secondary.Id, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.Id)
+            .Select(item =>
+            {
+                constitutionLookup.TryGetValue(item.ConstitutionTypeId, out var constitution);
+                return new
+                {
+                    item.Id,
+                    item.SecondaryCategoryId,
+                    item.ConstitutionTypeId,
+                    ConstitutionCode = constitution?.Code ?? string.Empty,
+                    ConstitutionName = constitution?.Name ?? string.Empty,
+                    ConstitutionNickName = constitution?.NickName ?? string.Empty,
+                    ConstitutionSummary = constitution?.UserFriendlySummary ?? string.Empty,
+                    item.ConstitutionPatternName,
+                    item.MainFeatures,
+                    item.TeaTherapyPrinciple,
+                    item.TeaTreatmentSolutionId,
+                    item.SortOrder
+                };
+            })
+            .ToList();
+
+        return new
+        {
+            PrimaryCategory = new
+            {
+                primary.Id,
+                primary.Name,
+                primary.Description,
+                LogoImageUrl = ResolveDefaultCategoryLogoImageUrl(primary)
+            },
+            SecondaryCategory = new
+            {
+                secondary.Id,
+                secondary.Name,
+                secondary.Description,
+                secondary.LogoImageUrl
+            },
+            Plans = plans
+        };
+    }
+
+    public async Task<object> GetMemberTeaProductDetailAsync(string productId, string? solutionId)
+    {
+        var state = await store.LoadAsync();
+        var product = state.Products.FirstOrDefault(item =>
+                item.Active &&
+                IsCustomTeaProduct(item) &&
+                string.Equals(item.Id, productId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new KeyNotFoundException();
+
+        var solution = ResolveTeaTreatmentSolutionForProduct(state, product, solutionId);
+        return BuildMemberProductDetail(state, product, isTeaDrink: true, includeTeaAddons: true, solution: solution);
+    }
+
+    private static object BuildMemberProductDetail(PlatformState state, Product product, bool isTeaDrink, bool includeTeaAddons = false, TeaTreatmentSolution? solution = null)
+    {
         var productMediaLookup = BuildProductMediaLookup(state);
         productMediaLookup.TryGetValue(product.Id, out var media);
         var primary = state.Categories.FirstOrDefault(item => string.Equals(item.Id, product.PrimaryCategoryId, StringComparison.OrdinalIgnoreCase));
         var secondary = primary?.Children.FirstOrDefault(item => string.Equals(item.Id, product.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase));
         var extraSymptomLookup = CreateExtraSymptomLookup(state);
+        var teaAddonProducts = includeTeaAddons
+            ? state.Products
+                .Where(item =>
+                    item.Active &&
+                    IsCustomTeaProduct(item) &&
+                    !string.Equals(item.Id, product.Id, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(item.PrimaryCategoryId, product.PrimaryCategoryId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(item.SecondaryCategoryId, product.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase) &&
+                    item.ExtraSymptomIds.Count > 0)
+                .OrderByDescending(item => item.TeaAddonGiftEnabled)
+                .ThenBy(item => item.SortOrder)
+                .ThenBy(item => item.CreatedAt)
+                .ThenBy(item => item.Name)
+                .Select(item => MapMemberProductCard(state, productMediaLookup, item))
+                .ToList()
+            : [];
 
         return new
         {
@@ -1182,6 +1503,7 @@ public sealed class TeaService(
             {
                 product.Id,
                 product.Sku,
+                product.ProductNumber,
                 product.Name,
                 product.Line,
                 product.Price,
@@ -1196,13 +1518,29 @@ public sealed class TeaService(
                     .Select(id => extraSymptomLookup.TryGetValue(id, out var name) ? name : string.Empty)
                     .Where(name => !string.IsNullOrWhiteSpace(name))
                     .ToList(),
-                IsTeaDrink = IsTeaDrinkProduct(product),
+                IsTeaDrink = isTeaDrink,
                 Media = (media ?? [])
                     .OrderBy(item => item.SortOrder)
                     .ThenBy(item => item.CreatedAt)
                     .Select(MapProductMedia)
+                    .ToList(),
+                Ingredients = product.Ingredients
+                    .OrderBy(item => item.SortOrder)
+                    .ThenBy(item => item.MaterialName)
+                    .Select(item => MapMemberProductIngredient(state, item))
                     .ToList()
-            }
+            },
+            Solution = solution is not null ? MapTeaTreatmentSolution(state, productMediaLookup, solution) : null,
+            TeaAddonGiftSettings = includeTeaAddons ? BuildTeaAddonGiftSettingsResponse(state) : null,
+            ExtraSymptoms = includeTeaAddons
+                ? (secondary?.ExtraSymptoms ?? [])
+                    .Where(item => item.Active)
+                    .OrderBy(item => item.SortOrder)
+                    .ThenBy(item => item.Name)
+                    .Select(item => new { item.Id, item.Name, item.Remark, item.SortOrder })
+                    .ToList()
+                : [],
+            AddonProducts = teaAddonProducts
         };
     }
 
@@ -1219,31 +1557,132 @@ public sealed class TeaService(
                 ?? throw new KeyNotFoundException("会员不存在。");
             var memberLevel = ResolveMembershipLevel(state, member.LevelKey);
             var now = DateTime.UtcNow;
+            var orderRemark = NormalizeLimitedText(request.Remark, 50, "订单备注");
             var items = new List<PlanItem>();
 
-            foreach (var requestItem in request.Items)
-            {
-                if (string.IsNullOrWhiteSpace(requestItem.ProductId))
+            var requestedProducts = request.Items
+                .Where(item => !string.IsNullOrWhiteSpace(item.ProductId))
+                .Select(item =>
                 {
-                    throw new InvalidOperationException("请选择要购买的商品。");
+                    var product = state.Products.FirstOrDefault(product =>
+                            product.Active && string.Equals(product.Id, item.ProductId, StringComparison.OrdinalIgnoreCase))
+                        ?? throw new InvalidOperationException("商品不存在或已停用。");
+                    return (Request: item, Product: product);
+                })
+                .ToList();
+
+            if (requestedProducts.Count == 0)
+            {
+                throw new InvalidOperationException("请选择要购买的商品。");
+            }
+
+            var hasCustomTeaProduct = requestedProducts.Any(item => IsCustomTeaProduct(item.Product));
+            if (hasCustomTeaProduct)
+            {
+                if (requestedProducts.Any(item => !IsCustomTeaProduct(item.Product)))
+                {
+                    throw new InvalidOperationException("茶饮定制订单不能与四季商城商品混合下单。");
                 }
 
-                var product = state.Products.FirstOrDefault(item =>
-                        item.Active && string.Equals(item.Id, requestItem.ProductId, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException("商品不存在或已停用。");
-                var quantity = Math.Max(1, requestItem.Quantity);
-                var isTeaDrink = IsTeaDrinkProduct(product);
-                var days = isTeaDrink ? Math.Max(1, requestItem.Days ?? 1) : 0;
+                if (string.IsNullOrWhiteSpace(request.TeaSolutionId))
+                {
+                    throw new InvalidOperationException("请先选择调理方案。");
+                }
+
+                var solution = state.TeaTreatmentSolutions.FirstOrDefault(item =>
+                        item.Active && string.Equals(item.Id, request.TeaSolutionId.Trim(), StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException("所选调理方案不存在或已停用。");
+
+                var mainProduct = state.Products.FirstOrDefault(item =>
+                        item.Active &&
+                        string.Equals(item.Id, solution.ProductId, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(item.SecondaryCategoryId, solution.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase) &&
+                        IsCustomTeaProduct(item) &&
+                        ResolveProductRole(item) == "primary")
+                    ?? throw new InvalidOperationException("调理方案绑定的主产品不存在或已停用。");
+
+                if (!requestedProducts.Any(item => string.Equals(item.Product.Id, mainProduct.Id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidOperationException("茶饮定制订单缺少调理方案主产品。");
+                }
+
+                foreach (var (requestItem, product) in requestedProducts
+                             .DistinctBy(item => item.Product.Id, StringComparer.OrdinalIgnoreCase)
+                             .OrderBy(item => string.Equals(item.Product.Id, mainProduct.Id, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                             .ThenBy(item => item.Product.SortOrder)
+                             .ThenBy(item => item.Product.CreatedAt))
+                {
+                    if (!string.Equals(product.SecondaryCategoryId, solution.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException("附加产品必须属于当前调理方案的二级分类。");
+                    }
+
+                    var role = ResolveProductRole(product);
+                    if (role == "primary" && !string.Equals(product.Id, mainProduct.Id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException("茶饮定制订单只能包含调理方案绑定的主产品。");
+                    }
+
+                    if (role == "addon" && product.ExtraSymptomIds.Count == 0)
+                    {
+                        throw new InvalidOperationException("附加产品配置不完整。");
+                    }
+
+                    var categoryKey = ResolveProductCategoryKey(product.Line);
+                    var discountRate = ResolveDiscountRate(memberLevel, categoryKey);
+                    var originalUnitPrice = decimal.Round(product.Price, 2);
+                    var memberUnitPrice = decimal.Round(product.Price * discountRate / 100m, 2);
+                    var quantity = Math.Max(1, solution.Days);
+                    var packageSize = 1;
+                    var packageCount = quantity;
+                    var isMain = string.Equals(product.Id, mainProduct.Id, StringComparison.OrdinalIgnoreCase);
+                    var isGiftedTeaAddon = !isMain &&
+                        (state.TeaAddonGiftSettings.GlobalFreeEnabled || product.TeaAddonGiftEnabled);
+                    var subtotal = isMain
+                        ? decimal.Round(solution.Price, 2)
+                        : decimal.Round((isGiftedTeaAddon ? 0m : memberUnitPrice) * quantity, 2);
+                    var originalSubtotal = decimal.Round(originalUnitPrice * quantity, 2);
+                    var effectiveUnitPrice = isMain
+                        ? decimal.Round(quantity > 0 ? solution.Price / quantity : solution.Price, 2)
+                        : isGiftedTeaAddon ? 0m : memberUnitPrice;
+
+                    items.Add(new PlanItem
+                    {
+                        ProductId = product.Id,
+                        ProductName = product.Name,
+                        Sku = product.Sku,
+                        Line = product.Line,
+                        ProductRole = role,
+                        OriginalUnitPrice = originalUnitPrice,
+                        UnitPrice = effectiveUnitPrice,
+                        DiscountRate = discountRate,
+                        PackageSize = packageSize,
+                        PackageCount = packageCount,
+                        BulkDiscountRate = 100m,
+                        Quantity = quantity,
+                        Days = solution.Days,
+                        DiscountAmount = decimal.Round(originalSubtotal - subtotal, 2),
+                        Subtotal = subtotal
+                    });
+                }
+            }
+            else
+            {
+                foreach (var (requestItem, product) in requestedProducts)
+                {
+                var packageOption = ResolveMallBulkDiscountOption(state, requestItem.PackageSize);
+                var packageCount = Math.Max(1, requestItem.Quantity);
+                var packageSize = Math.Max(1, packageOption.PackageSize);
+                var quantity = checked(packageCount * packageSize);
+                var days = 0;
                 var categoryKey = ResolveProductCategoryKey(product.Line);
                 var discountRate = ResolveDiscountRate(memberLevel, categoryKey);
+                var bulkDiscountRate = Math.Clamp(packageOption.DiscountRate, 1m, 100m);
                 var originalUnitPrice = decimal.Round(product.Price, 2);
-                var effectiveUnitPrice = decimal.Round(product.Price * discountRate / 100m, 2);
-                var originalSubtotal = isTeaDrink
-                    ? decimal.Round(originalUnitPrice * quantity * days, 2)
-                    : decimal.Round(originalUnitPrice * quantity, 2);
-                var subtotal = isTeaDrink
-                    ? decimal.Round(effectiveUnitPrice * quantity * days, 2)
-                    : decimal.Round(effectiveUnitPrice * quantity, 2);
+                var memberUnitPrice = decimal.Round(product.Price * discountRate / 100m, 2);
+                var effectiveUnitPrice = decimal.Round(memberUnitPrice * bulkDiscountRate / 100m, 2);
+                var originalSubtotal = decimal.Round(originalUnitPrice * quantity, 2);
+                var subtotal = decimal.Round(effectiveUnitPrice * quantity, 2);
 
                 items.Add(new PlanItem
                 {
@@ -1255,11 +1694,20 @@ public sealed class TeaService(
                     OriginalUnitPrice = originalUnitPrice,
                     UnitPrice = effectiveUnitPrice,
                     DiscountRate = discountRate,
+                    PackageSize = packageSize,
+                    PackageCount = packageCount,
+                    BulkDiscountRate = bulkDiscountRate,
                     Quantity = quantity,
                     Days = days,
                     DiscountAmount = decimal.Round(originalSubtotal - subtotal, 2),
                     Subtotal = subtotal
                 });
+                }
+            }
+
+            foreach (var item in items)
+            {
+                NormalizePlanItemPricing(item);
             }
 
             var sessionId = NextId(state, "session", "session-");
@@ -1270,7 +1718,9 @@ public sealed class TeaService(
                 SessionNo = $"PO{DateTime.UtcNow:yyyyMMdd}{sessionNumber:0000}",
                 MemberId = member.Id,
                 ServiceMode = "direct_product",
-                IntakeNotes = "会员端推荐产品直购",
+                IntakeNotes = string.IsNullOrWhiteSpace(orderRemark)
+                    ? "会员端推荐产品直购"
+                    : $"会员端推荐产品直购；订单备注：{orderRemark}",
                 Status = "plan_ready",
                 QueuedAt = now,
                 EndedAt = now,
@@ -1316,7 +1766,7 @@ public sealed class TeaService(
                 ReferrerMemberId = member.ReferrerMemberId ?? string.Empty,
                 CityAgentMemberId = member.CityAgentMemberId ?? string.Empty,
                 ExternalPayAmount = plan.TotalPrice,
-                WalletPaymentSelected = request.UseWalletBalance,
+                WalletPaymentSelected = state.PaymentSettings.WalletPaymentEnabled && request.UseWalletBalance,
                 Status = "pending",
                 CreatedAt = now
             };
@@ -1347,16 +1797,18 @@ public sealed class TeaService(
         return result;
     }
 
-    public async Task<Product> CreateProductAsync(ProductUpsertRequest request)
+    public async Task<object> CreateProductAsync(ProductUpsertRequest request)
     {
         return await MutateAsync(state =>
         {
+            EnsureProductNumbers(state);
             ValidateProductRequest(state, request);
 
             var product = new Product
             {
                 Id = NextId(state, "product", "product-"),
                 Sku = request.Sku.Trim(),
+                ProductNumber = NextProductNumber(state),
                 Name = request.Name.Trim(),
                 Line = request.Line.Trim(),
                 Price = decimal.Round(request.Price, 2),
@@ -1366,15 +1818,22 @@ public sealed class TeaService(
                 SecondaryCategoryId = request.SecondaryCategoryId.Trim(),
                 ExtraSymptomIds = NormalizeProductExtraSymptomIds(state, request.SecondaryCategoryId, request.ExtraSymptomIds),
                 Tags = NormalizeProductTags(request.Tags),
+                Ingredients = NormalizeProductIngredients(state, productId: "", request.Ingredients, existingIngredients: []),
                 SuitableFor = request.SuitableFor?.Trim() ?? string.Empty,
                 Contraindications = request.Contraindications?.Trim() ?? string.Empty,
                 HomeRecommended = request.HomeRecommended ?? false,
                 HomeRecommendSortOrder = request.HomeRecommendSortOrder ?? 999,
                 HomeRecommendBadge = NormalizeLimitedText(request.HomeRecommendBadge, 30, "首页推荐标签"),
                 HomeRecommendText = NormalizeLimitedText(request.HomeRecommendText, 120, "首页推荐语"),
+                TeaAddonGiftEnabled = request.TeaAddonGiftEnabled ?? false,
                 Active = request.Active ?? true,
                 CreatedAt = DateTime.UtcNow
             };
+
+            foreach (var ingredient in product.Ingredients)
+            {
+                ingredient.ProductId = product.Id;
+            }
 
             state.Products.Add(product);
             NormalizeProducts(state);
@@ -1382,14 +1841,15 @@ public sealed class TeaService(
             {
                 ["productId"] = product.Id
             });
-            return product;
+            return MapAdminProductForMutation(state, product);
         });
     }
 
-    public async Task<Product> UpdateProductAsync(string productId, ProductUpsertRequest request)
+    public async Task<object> UpdateProductAsync(string productId, ProductUpsertRequest request)
     {
         return await MutateAsync(state =>
         {
+            EnsureProductNumbers(state);
             ValidateProductRequest(state, request, productId);
 
             var product = state.Products.FirstOrDefault(item => string.Equals(item.Id, productId, StringComparison.OrdinalIgnoreCase))
@@ -1405,12 +1865,14 @@ public sealed class TeaService(
             product.SecondaryCategoryId = request.SecondaryCategoryId.Trim();
             product.ExtraSymptomIds = NormalizeProductExtraSymptomIds(state, request.SecondaryCategoryId, request.ExtraSymptomIds);
             product.Tags = NormalizeProductTags(request.Tags);
+            product.Ingredients = NormalizeProductIngredients(state, product.Id, request.Ingredients, product.Ingredients);
             product.SuitableFor = request.SuitableFor?.Trim() ?? string.Empty;
             product.Contraindications = request.Contraindications?.Trim() ?? string.Empty;
             product.HomeRecommended = request.HomeRecommended ?? product.HomeRecommended;
             product.HomeRecommendSortOrder = request.HomeRecommendSortOrder ?? product.HomeRecommendSortOrder;
             product.HomeRecommendBadge = NormalizeLimitedText(request.HomeRecommendBadge, 30, "首页推荐标签");
             product.HomeRecommendText = NormalizeLimitedText(request.HomeRecommendText, 120, "首页推荐语");
+            product.TeaAddonGiftEnabled = request.TeaAddonGiftEnabled ?? product.TeaAddonGiftEnabled;
             product.Active = request.Active ?? product.Active;
 
             NormalizeProducts(state);
@@ -1418,7 +1880,7 @@ public sealed class TeaService(
             {
                 ["productId"] = product.Id
             });
-            return product;
+            return MapAdminProductForMutation(state, product);
         });
     }
 
@@ -1453,7 +1915,9 @@ public sealed class TeaService(
 
             state.Products.RemoveAll(item => string.Equals(item.Id, product.Id, StringComparison.OrdinalIgnoreCase));
             state.ProductMedia.RemoveAll(item => string.Equals(item.ProductId, product.Id, StringComparison.OrdinalIgnoreCase));
+            state.TeaTreatmentSolutions.RemoveAll(item => string.Equals(item.ProductId, product.Id, StringComparison.OrdinalIgnoreCase));
             NormalizeProducts(state);
+            NormalizeTeaTreatmentSolutions(state);
             AddLog(state, "product.delete", new()
             {
                 ["productId"] = product.Id
@@ -1473,6 +1937,7 @@ public sealed class TeaService(
         return new
         {
             TongueImageUrl = child.TongueImageUrl,
+            LogoImageUrl = child.LogoImageUrl,
             TongueDescription = child.TongueDescription,
             CommonSymptoms = child.CommonSymptoms
                 .Where(item => !activeOnly || item.Active)
@@ -1520,7 +1985,8 @@ public sealed class TeaService(
                 SortOrder = request.SortOrder ?? NextPrimaryCategorySortOrder(state),
                 Description = NormalizeCategoryDescription(request.Description),
                 LogoImageUrl = NormalizeImageUrl(request.LogoImageUrl, "图片 Logo"),
-                HomeGroup = NormalizePrimaryCategoryHomeGroup(request.HomeGroup),
+                HomeSectionId = NormalizeHomeSectionId(state, request.HomeSectionId, request.HomeGroup),
+                HomeGroup = NormalizeHomeGroupFromSection(state, request.HomeSectionId, request.HomeGroup),
                 FunctionDescriptionEnabled = request.FunctionDescriptionEnabled ?? false,
                 FunctionDescriptionHtml = NormalizeFunctionDescriptionHtml(request.FunctionDescriptionHtml),
                 Active = request.Active ?? true,
@@ -1557,7 +2023,8 @@ public sealed class TeaService(
             category.SortOrder = request.SortOrder ?? category.SortOrder;
             category.Description = NormalizeCategoryDescription(request.Description);
             category.LogoImageUrl = NormalizeImageUrl(request.LogoImageUrl, "图片 Logo");
-            category.HomeGroup = NormalizePrimaryCategoryHomeGroup(request.HomeGroup ?? category.HomeGroup);
+            category.HomeSectionId = NormalizeHomeSectionId(state, request.HomeSectionId ?? category.HomeSectionId, request.HomeGroup ?? category.HomeGroup);
+            category.HomeGroup = NormalizeHomeGroupFromSection(state, category.HomeSectionId, request.HomeGroup ?? category.HomeGroup);
             category.FunctionDescriptionEnabled = request.FunctionDescriptionEnabled ?? category.FunctionDescriptionEnabled;
             category.FunctionDescriptionHtml = NormalizeFunctionDescriptionHtml(request.FunctionDescriptionHtml);
             category.Active = request.Active ?? category.Active;
@@ -1610,6 +2077,7 @@ public sealed class TeaService(
             }
 
             state.Categories.RemoveAll(item => string.Equals(item.Id, category.Id, StringComparison.OrdinalIgnoreCase));
+            state.WellnessClassArticles.RemoveAll(item => string.Equals(item.PrimaryCategoryId, category.Id, StringComparison.OrdinalIgnoreCase));
             NormalizePrimaryCategories(state);
             AddLog(state, "primary-category.delete", new()
             {
@@ -1639,8 +2107,10 @@ public sealed class TeaService(
                 Name = request.Name.Trim(),
                 SortOrder = request.SortOrder ?? NextSecondaryCategorySortOrder(primary),
                 Description = NormalizeCategoryDescription(request.Description),
+                LogoImageUrl = NormalizeImageUrl(request.LogoImageUrl, "二级分类图标"),
                 TongueImageUrl = NormalizeImageDataUrl(request.TongueImageUrl),
                 TongueDescription = NormalizeTongueDescription(request.TongueDescription),
+                TongueImageIsUniqueDiagnosis = request.TongueImageIsUniqueDiagnosis ?? false,
                 Active = request.Active ?? true,
                 CommonSymptoms = [],
                 ExtraSymptoms = []
@@ -1685,8 +2155,10 @@ public sealed class TeaService(
             child.Name = request.Name.Trim();
             child.SortOrder = request.SortOrder ?? child.SortOrder;
             child.Description = NormalizeCategoryDescription(request.Description);
+            child.LogoImageUrl = NormalizeImageUrl(request.LogoImageUrl, "二级分类图标");
             child.TongueImageUrl = NormalizeImageDataUrl(request.TongueImageUrl);
             child.TongueDescription = NormalizeTongueDescription(request.TongueDescription);
+            child.TongueImageIsUniqueDiagnosis = request.TongueImageIsUniqueDiagnosis ?? child.TongueImageIsUniqueDiagnosis;
             child.Active = request.Active ?? child.Active;
 
             NormalizeSecondaryCategories(targetPrimary);
@@ -1737,13 +2209,300 @@ public sealed class TeaService(
                 throw new InvalidOperationException("该二级分类已被诊断记录使用，暂不支持删除。");
             }
 
+            var productCount = state.Products.Count(item => string.Equals(item.SecondaryCategoryId, child.Id, StringComparison.OrdinalIgnoreCase));
+            if (productCount > 0)
+            {
+                throw new InvalidOperationException($"该二级分类已被 {productCount} 个产品使用，请先在产品管理中调整这些产品的二级分类；系统不会自动删除产品。");
+            }
+
+            var feedbackCount = state.CustomerFeedbacks.Count(item => string.Equals(item.SecondaryCategoryId, child.Id, StringComparison.OrdinalIgnoreCase));
+            if (feedbackCount > 0)
+            {
+                throw new InvalidOperationException($"该二级分类已被 {feedbackCount} 条客户反馈精选使用，请先调整或删除对应反馈后再删除分类。");
+            }
+
             primary.Children.RemoveAll(item => string.Equals(item.Id, child.Id, StringComparison.OrdinalIgnoreCase));
+            state.TeaTreatmentSolutions.RemoveAll(item => string.Equals(item.SecondaryCategoryId, child.Id, StringComparison.OrdinalIgnoreCase));
+            state.WellnessClassArticles.RemoveAll(item => string.Equals(item.SecondaryCategoryId, child.Id, StringComparison.OrdinalIgnoreCase));
             NormalizeSecondaryCategories(primary);
+            NormalizeTeaTreatmentSolutions(state);
             AddLog(state, "secondary-category.delete", new()
             {
                 ["primaryCategoryId"] = primary.Id,
                 ["secondaryCategoryId"] = child.Id
             });
+            return 0;
+        });
+    }
+
+    public async Task<TeaTreatmentSolution> CreateTeaTreatmentSolutionAsync(string secondaryCategoryId, TeaTreatmentSolutionUpsertRequest request)
+    {
+        return await MutateAsync(state =>
+        {
+            var child = FindSecondaryCategory(state, secondaryCategoryId);
+            var product = ValidateTeaTreatmentSolutionProduct(state, child.Id, request.ProductId);
+            var now = DateTime.UtcNow;
+            var solution = new TeaTreatmentSolution
+            {
+                Id = NextId(state, "teaTreatmentSolution", "tea-solution-"),
+                SecondaryCategoryId = child.Id,
+                ProductId = product.Id,
+                ImageUrl = NormalizeImageUrl(request.ImageUrl, "解决方案图片"),
+                Name = NormalizeTeaTreatmentSolutionName(request.Name),
+                Description = NormalizeLimitedText(request.Description, 300, "解决方案描述"),
+                Days = NormalizeTeaTreatmentSolutionDays(request.Days),
+                Price = NormalizeTeaTreatmentSolutionPrice(request.Price),
+                Tags = NormalizeTeaTreatmentSolutionTags(request.Tags),
+                SortOrder = request.SortOrder ?? NextTeaTreatmentSolutionSortOrder(state, child.Id),
+                Active = request.Active ?? true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            state.TeaTreatmentSolutions.Add(solution);
+            NormalizeTeaTreatmentSolutions(state);
+            AddLog(state, "tea-solution.create", new()
+            {
+                ["secondaryCategoryId"] = child.Id,
+                ["solutionId"] = solution.Id
+            });
+            return solution;
+        });
+    }
+
+    public async Task<TeaTreatmentSolution> UpdateTeaTreatmentSolutionAsync(string solutionId, TeaTreatmentSolutionUpsertRequest request)
+    {
+        return await MutateAsync(state =>
+        {
+            var solution = FindTeaTreatmentSolution(state, solutionId);
+            var child = FindSecondaryCategory(state, solution.SecondaryCategoryId);
+            var product = ValidateTeaTreatmentSolutionProduct(state, child.Id, request.ProductId);
+
+            solution.ProductId = product.Id;
+            solution.ImageUrl = NormalizeImageUrl(request.ImageUrl, "解决方案图片");
+            solution.Name = NormalizeTeaTreatmentSolutionName(request.Name);
+            solution.Description = NormalizeLimitedText(request.Description, 300, "解决方案描述");
+            solution.Days = NormalizeTeaTreatmentSolutionDays(request.Days);
+            solution.Price = NormalizeTeaTreatmentSolutionPrice(request.Price);
+            solution.Tags = NormalizeTeaTreatmentSolutionTags(request.Tags);
+            solution.SortOrder = request.SortOrder ?? solution.SortOrder;
+            solution.Active = request.Active ?? solution.Active;
+            solution.UpdatedAt = DateTime.UtcNow;
+
+            NormalizeTeaTreatmentSolutions(state);
+            AddLog(state, "tea-solution.update", new()
+            {
+                ["secondaryCategoryId"] = child.Id,
+                ["solutionId"] = solution.Id
+            });
+            return solution;
+        });
+    }
+
+    public async Task<TeaTreatmentSolution> ToggleTeaTreatmentSolutionAsync(string solutionId, ToggleTeaTreatmentSolutionRequest request)
+    {
+        return await MutateAsync(state =>
+        {
+            var solution = FindTeaTreatmentSolution(state, solutionId);
+            solution.Active = request.Active;
+            solution.UpdatedAt = DateTime.UtcNow;
+            NormalizeTeaTreatmentSolutions(state);
+            AddLog(state, "tea-solution.toggle", new()
+            {
+                ["secondaryCategoryId"] = solution.SecondaryCategoryId,
+                ["solutionId"] = solution.Id,
+                ["active"] = request.Active.ToString()
+            });
+            return solution;
+        });
+    }
+
+    public async Task DeleteTeaTreatmentSolutionAsync(string solutionId)
+    {
+        await MutateAsync(state =>
+        {
+            var solution = FindTeaTreatmentSolution(state, solutionId);
+            state.TeaTreatmentSolutions.RemoveAll(item => string.Equals(item.Id, solution.Id, StringComparison.OrdinalIgnoreCase));
+            foreach (var article in state.WellnessClassArticles)
+            {
+                article.RelatedSolutionIds = article.RelatedSolutionIds
+                    .Where(item => !string.Equals(item, solution.Id, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+            NormalizeTeaTreatmentSolutions(state);
+            AddLog(state, "tea-solution.delete", new()
+            {
+                ["secondaryCategoryId"] = solution.SecondaryCategoryId,
+                ["solutionId"] = solution.Id
+            });
+            return 0;
+        });
+    }
+
+    public async Task<object> GetAdminWellnessClassesAsync(string? query, string? primaryCategoryId, bool? active, bool? featured, bool? bannerFeatured, int page, int pageSize)
+    {
+        var state = await store.LoadAsync();
+        NormalizeWellnessClassArticles(state);
+        var normalizedQuery = query?.Trim() ?? string.Empty;
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize <= 0 ? 20 : pageSize, 1, 100);
+
+        var items = state.WellnessClassArticles.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(normalizedQuery))
+        {
+            items = items.Where(item =>
+                item.Title.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase) ||
+                item.Summary.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase) ||
+                item.AuthorName.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase));
+        }
+        if (!string.IsNullOrWhiteSpace(primaryCategoryId))
+        {
+            items = items.Where(item => string.Equals(item.PrimaryCategoryId, primaryCategoryId, StringComparison.OrdinalIgnoreCase));
+        }
+        if (active.HasValue) items = items.Where(item => item.Active == active.Value);
+        if (featured.HasValue) items = items.Where(item => item.Featured == featured.Value);
+        if (bannerFeatured.HasValue) items = items.Where(item => item.BannerFeatured == bannerFeatured.Value);
+
+        var ordered = items
+            .OrderBy(item => item.SortOrder)
+            .ThenByDescending(item => item.PublishedAt)
+            .ThenByDescending(item => item.CreatedAt)
+            .ToList();
+        var total = ordered.Count;
+        var pageItems = ordered.Skip((page - 1) * pageSize).Take(pageSize).Select(item => MapWellnessClassArticle(state, item, includeDetail: true)).ToList();
+        var productMediaLookup = BuildProductMediaLookup(state);
+
+        return new
+        {
+            Items = pageItems,
+            TotalCount = total,
+            Page = page,
+            PageSize = pageSize,
+            Categories = state.Categories.OrderBy(item => item.SortOrder).Select(MapFeedbackCategoryOption).ToList(),
+            TeaSolutions = state.TeaTreatmentSolutions
+                .OrderBy(item => item.SecondaryCategoryId)
+                .ThenBy(item => item.SortOrder)
+                .Select(item => MapTeaTreatmentSolution(state, productMediaLookup, item))
+                .ToList()
+        };
+    }
+
+    public async Task<object> GetMemberWellnessClassesAsync(string? primaryCategoryId, int page, int pageSize)
+    {
+        var state = await store.LoadAsync();
+        NormalizeWellnessClassArticles(state);
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize <= 0 ? 20 : pageSize, 1, 50);
+        var items = state.WellnessClassArticles
+            .Where(item => item.Active && item.PublishedAt <= DateTime.UtcNow);
+        if (!string.IsNullOrWhiteSpace(primaryCategoryId))
+        {
+            items = items.Where(item => string.Equals(item.PrimaryCategoryId, primaryCategoryId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var ordered = items
+            .OrderBy(item => item.SortOrder)
+            .ThenByDescending(item => item.PublishedAt)
+            .ThenByDescending(item => item.CreatedAt)
+            .ToList();
+
+        return new
+        {
+            Categories = state.Categories.Where(item => item.Active).OrderBy(item => item.SortOrder).Select(MapFeedbackCategoryOption).ToList(),
+            Banners = ordered.Where(item => item.BannerFeatured).Take(5).Select(item => MapWellnessClassArticle(state, item, includeDetail: false)).ToList(),
+            Featured = ordered.Where(item => item.Featured).Take(8).Select(item => MapWellnessClassArticle(state, item, includeDetail: false)).ToList(),
+            Items = ordered.Skip((page - 1) * pageSize).Take(pageSize).Select(item => MapWellnessClassArticle(state, item, includeDetail: false)).ToList(),
+            TotalCount = ordered.Count,
+            Page = page,
+            PageSize = pageSize
+        };
+    }
+
+    public async Task<object> GetMemberWellnessClassDetailAsync(string articleId)
+    {
+        var state = await store.LoadAsync();
+        var article = state.WellnessClassArticles.FirstOrDefault(item =>
+            item.Active &&
+            string.Equals(item.Id, articleId, StringComparison.OrdinalIgnoreCase) &&
+            item.PublishedAt <= DateTime.UtcNow)
+            ?? throw new KeyNotFoundException();
+
+        return new
+        {
+            Article = MapWellnessClassArticle(state, article, includeDetail: true),
+            RelatedSolutions = ResolveWellnessRelatedSolutions(state, article),
+            Recommendations = state.WellnessClassArticles
+                .Where(item => item.Active && !string.Equals(item.Id, article.Id, StringComparison.OrdinalIgnoreCase) &&
+                    (string.Equals(item.SecondaryCategoryId, article.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(item.PrimaryCategoryId, article.PrimaryCategoryId, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(item => item.SortOrder)
+                .ThenByDescending(item => item.PublishedAt)
+                .Take(6)
+                .Select(item => MapWellnessClassArticle(state, item, includeDetail: false))
+                .ToList()
+        };
+    }
+
+    public async Task<object> IncrementWellnessClassViewAsync(string articleId)
+    {
+        return await MutateAsync(state =>
+        {
+            var article = FindWellnessClassArticle(state, articleId);
+            article.ViewCount = Math.Max(0, article.ViewCount) + 1;
+            article.UpdatedAt = DateTime.UtcNow;
+            return new { article.Id, article.ViewCount };
+        });
+    }
+
+    public async Task<WellnessClassArticle> CreateWellnessClassArticleAsync(WellnessClassArticleUpsertRequest request)
+    {
+        return await MutateAsync(state =>
+        {
+            var now = DateTime.UtcNow;
+            var article = new WellnessClassArticle
+            {
+                Id = NextId(state, "wellnessClassArticle", "wellness-class-"),
+                CreatedAt = now
+            };
+            ApplyWellnessClassArticleRequest(state, article, request, now);
+            state.WellnessClassArticles.Add(article);
+            NormalizeWellnessClassArticles(state);
+            AddLog(state, "wellness-class.create", new() { ["articleId"] = article.Id });
+            return article;
+        });
+    }
+
+    public async Task<WellnessClassArticle> UpdateWellnessClassArticleAsync(string articleId, WellnessClassArticleUpsertRequest request)
+    {
+        return await MutateAsync(state =>
+        {
+            var article = FindWellnessClassArticle(state, articleId);
+            ApplyWellnessClassArticleRequest(state, article, request, DateTime.UtcNow);
+            NormalizeWellnessClassArticles(state);
+            AddLog(state, "wellness-class.update", new() { ["articleId"] = article.Id });
+            return article;
+        });
+    }
+
+    public async Task<WellnessClassArticle> ToggleWellnessClassArticleAsync(string articleId, ToggleWellnessClassArticleRequest request)
+    {
+        return await MutateAsync(state =>
+        {
+            var article = FindWellnessClassArticle(state, articleId);
+            article.Active = request.Active;
+            article.UpdatedAt = DateTime.UtcNow;
+            AddLog(state, "wellness-class.toggle", new() { ["articleId"] = article.Id, ["active"] = request.Active.ToString() });
+            return article;
+        });
+    }
+
+    public async Task DeleteWellnessClassArticleAsync(string articleId)
+    {
+        await MutateAsync(state =>
+        {
+            var article = FindWellnessClassArticle(state, articleId);
+            state.WellnessClassArticles.RemoveAll(item => string.Equals(item.Id, article.Id, StringComparison.OrdinalIgnoreCase));
+            AddLog(state, "wellness-class.delete", new() { ["articleId"] = article.Id });
             return 0;
         });
     }
@@ -1767,7 +2526,8 @@ public sealed class TeaService(
                 Name = request.Name.Trim(),
                 Active = request.Active ?? true,
                 SortOrder = request.SortOrder ?? NextCommonSymptomSortOrder(child),
-                Remark = NormalizeLimitedText(request.Remark, 300, "常见症状备注")
+                Remark = NormalizeLimitedText(request.Remark, 300, "常见症状备注"),
+                IsUniqueDiagnosis = request.IsUniqueDiagnosis ?? false
             };
 
             child.CommonSymptoms.Add(symptom);
@@ -1809,6 +2569,7 @@ public sealed class TeaService(
             symptom.Active = request.Active ?? symptom.Active;
             symptom.SortOrder = request.SortOrder ?? symptom.SortOrder;
             symptom.Remark = NormalizeLimitedText(request.Remark, 300, "常见症状备注");
+            symptom.IsUniqueDiagnosis = request.IsUniqueDiagnosis ?? symptom.IsUniqueDiagnosis;
 
             NormalizeCommonSymptoms(child);
             if (!string.Equals(originalChild.Id, child.Id, StringComparison.OrdinalIgnoreCase))
@@ -1956,11 +2717,22 @@ public sealed class TeaService(
         {
             var (child, symptom) = FindExtraSymptom(state, extraSymptomId);
             child.ExtraSymptoms.RemoveAll(item => item.Id == symptom.Id);
+            var productLinkCount = 0;
+            foreach (var product in state.Products)
+            {
+                var beforeCount = product.ExtraSymptomIds.Count;
+                product.ExtraSymptomIds = product.ExtraSymptomIds
+                    .Where(item => !string.Equals(item, symptom.Id, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                productLinkCount += beforeCount - product.ExtraSymptomIds.Count;
+            }
+
             NormalizeExtraSymptoms(child);
             AddLog(state, "extra-symptom.delete", new()
             {
                 ["secondaryCategoryId"] = child.Id,
-                ["extraSymptomId"] = symptom.Id
+                ["extraSymptomId"] = symptom.Id,
+                ["productLinkCount"] = productLinkCount.ToString()
             });
             return 0;
         });
@@ -2260,7 +3032,8 @@ public sealed class TeaService(
         await _gate.WaitAsync();
         try
         {
-            result = await store.PayDirectAsync(paymentId, memberId, useWalletBalance);
+            var state = await store.LoadAsync();
+            result = await store.PayDirectAsync(paymentId, memberId, state.PaymentSettings.WalletPaymentEnabled && useWalletBalance);
         }
         finally
         {
@@ -3556,6 +4329,337 @@ public sealed class TeaService(
         return state.PromotionSettings;
     }
 
+    public async Task<MemberHomeSettings> GetMemberHomeSettingsAsync()
+    {
+        var state = await store.LoadAsync();
+        return state.MemberHomeSettings;
+    }
+
+    public async Task<MemberHomeSettings> SaveMemberHomeSettingsAsync(MemberHomeSettingsRequest request)
+        => await MutateAsync(state =>
+        {
+            state.MemberHomeSettings ??= new MemberHomeSettings();
+            state.MemberHomeSettings.BackgroundImageUrl = NormalizeMemberHomeBackgroundImageUrl(request.BackgroundImageUrl);
+            state.MemberHomeSettings.BrandLogoImageUrl = NormalizeMemberHomeBrandLogoImageUrl(request.BrandLogoImageUrl);
+            state.MemberHomeSettings.BrandName = NormalizeMemberHomeBrandName(request.BrandName);
+            state.MemberHomeSettings.BrandDescription = NormalizeMemberHomeBrandDescription(request.BrandDescription);
+            state.MemberHomeSettings.UpdatedAt = DateTime.UtcNow;
+            AddLog(state, "member-home-settings.save", new()
+            {
+                ["backgroundImageUrl"] = state.MemberHomeSettings.BackgroundImageUrl,
+                ["brandLogoImageUrl"] = state.MemberHomeSettings.BrandLogoImageUrl,
+                ["brandName"] = state.MemberHomeSettings.BrandName,
+                ["brandDescription"] = state.MemberHomeSettings.BrandDescription
+            });
+            return state.MemberHomeSettings;
+        });
+
+    public async Task<ConsultationSettings> GetConsultationSettingsAsync()
+    {
+        var state = await store.LoadAsync();
+        return state.ConsultationSettings;
+    }
+
+    public async Task<ConsultationSettings> SaveConsultationSettingsAsync(ConsultationSettingsRequest request)
+        => await MutateAsync(state =>
+        {
+            state.ConsultationSettings ??= new ConsultationSettings();
+            state.ConsultationSettings.LiveVideoEnabled = request.LiveVideoEnabled;
+            var requestedWelcomeMessage = request.OnlineChatWelcomeMessage ?? state.ConsultationSettings.OnlineChatWelcomeMessage;
+            state.ConsultationSettings.OnlineChatWelcomeMessage = NormalizeOnlineChatWelcomeMessage(requestedWelcomeMessage);
+            state.ConsultationSettings.UpdatedAt = DateTime.UtcNow;
+            AddLog(state, "consultation-settings.save", new()
+            {
+                ["liveVideoEnabled"] = state.ConsultationSettings.LiveVideoEnabled.ToString(),
+                ["onlineChatWelcomeMessageEnabled"] = (!string.IsNullOrWhiteSpace(state.ConsultationSettings.OnlineChatWelcomeMessage)).ToString()
+            });
+            return state.ConsultationSettings;
+        });
+
+    public async Task<PaymentSettings> GetPaymentSettingsAsync()
+    {
+        var state = await store.LoadAsync();
+        return state.PaymentSettings;
+    }
+
+    public async Task<PaymentSettings> SavePaymentSettingsAsync(PaymentSettingsRequest request)
+        => await MutateAsync(state =>
+        {
+            state.PaymentSettings ??= new PaymentSettings();
+            state.PaymentSettings.WalletPaymentEnabled = request.WalletPaymentEnabled;
+            state.PaymentSettings.UpdatedAt = DateTime.UtcNow;
+            AddLog(state, "payment-settings.save", new()
+            {
+                ["walletPaymentEnabled"] = state.PaymentSettings.WalletPaymentEnabled.ToString()
+            });
+            return state.PaymentSettings;
+        });
+
+    public async Task<object> GetTreatmentCycleSettingsAsync()
+    {
+        var state = await store.LoadAsync();
+        return BuildTreatmentCycleSettingsResponse(state);
+    }
+
+    public async Task<object> GetMallBulkDiscountSettingsAsync()
+    {
+        var state = await store.LoadAsync();
+        return BuildMallBulkDiscountSettingsResponse(state);
+    }
+
+    public async Task<object> GetTeaAddonGiftSettingsAsync()
+    {
+        var state = await store.LoadAsync();
+        return BuildTeaAddonGiftSettingsResponse(state);
+    }
+
+    public async Task<object> GetFoodMedicineMaterialManagementAsync(
+        string? query,
+        string? category,
+        string? batch,
+        string? tag,
+        bool? active,
+        int page,
+        int pageSize)
+    {
+        var state = await store.LoadAsync();
+        query = query?.Trim() ?? string.Empty;
+        category = category?.Trim() ?? string.Empty;
+        batch = batch?.Trim() ?? string.Empty;
+        tag = tag?.Trim() ?? string.Empty;
+        var (normalizedPage, normalizedPageSize) = NormalizePagination(page, pageSize);
+        var tagsByMaterial = BuildFoodMedicineMaterialTagLookup(state);
+
+        var materials = state.FoodMedicineMaterials
+            .Where(item =>
+            {
+                if (!string.IsNullOrWhiteSpace(category) && !string.Equals(item.Category, category, StringComparison.OrdinalIgnoreCase)) return false;
+                if (!string.IsNullOrWhiteSpace(batch) && !string.Equals(item.OfficialSourceBatch, batch, StringComparison.OrdinalIgnoreCase)) return false;
+                if (active.HasValue && item.Active != active.Value) return false;
+
+                tagsByMaterial.TryGetValue(item.Id, out var itemTags);
+                itemTags ??= [];
+                if (!string.IsNullOrWhiteSpace(tag) && !itemTags.Any(value => string.Equals(value, tag, StringComparison.OrdinalIgnoreCase))) return false;
+
+                if (string.IsNullOrWhiteSpace(query)) return true;
+                var haystack = $"{item.Name} {item.AliasNames} {item.TraditionalDirection} {item.PlainEffectSummary} {string.Join(' ', itemTags)}";
+                return haystack.Contains(query, StringComparison.OrdinalIgnoreCase);
+            })
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.Name)
+            .Select(item => MapFoodMedicineMaterial(item, tagsByMaterial))
+            .ToList();
+
+        var totalCount = materials.Count;
+        var pagedMaterials = materials
+            .Skip((normalizedPage - 1) * normalizedPageSize)
+            .Take(normalizedPageSize)
+            .ToList();
+
+        return new
+        {
+            Stats = new
+            {
+                Total = state.FoodMedicineMaterials.Count,
+                Active = state.FoodMedicineMaterials.Count(item => item.Active),
+                Inactive = state.FoodMedicineMaterials.Count(item => !item.Active),
+                Filtered = totalCount
+            },
+            Categories = state.FoodMedicineMaterials
+                .Select(item => item.Category)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(value => value)
+                .ToList(),
+            Batches = state.FoodMedicineMaterials
+                .Select(item => item.OfficialSourceBatch)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(value => value)
+                .ToList(),
+            Tags = state.FoodMedicineMaterialTags
+                .Select(item => item.Tag)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(value => value)
+                .ToList(),
+            Pagination = BuildPagination(normalizedPage, normalizedPageSize, totalCount),
+            Materials = pagedMaterials
+        };
+    }
+
+    public async Task<object> ToggleFoodMedicineMaterialAsync(string materialId, ToggleFoodMedicineMaterialRequest request)
+        => await MutateAsync(state =>
+        {
+            var material = state.FoodMedicineMaterials.FirstOrDefault(item => string.Equals(item.Id, materialId, StringComparison.OrdinalIgnoreCase));
+            if (material is null)
+            {
+                throw new KeyNotFoundException();
+            }
+
+            material.Active = request.Active;
+            material.UpdatedAt = DateTime.UtcNow;
+            AddLog(state, "food-medicine-material.toggle", new()
+            {
+                ["materialId"] = material.Id,
+                ["name"] = material.Name,
+                ["active"] = material.Active.ToString()
+            });
+
+            return MapFoodMedicineMaterial(material, BuildFoodMedicineMaterialTagLookup(state));
+        });
+
+    public async Task<object> UpdateFoodMedicineMaterialAsync(string materialId, FoodMedicineMaterialUpdateRequest request)
+        => await MutateAsync(state =>
+        {
+            var material = state.FoodMedicineMaterials.FirstOrDefault(item => string.Equals(item.Id, materialId, StringComparison.OrdinalIgnoreCase));
+            if (material is null)
+            {
+                throw new KeyNotFoundException();
+            }
+
+            var name = NormalizeLimitedText(request.Name ?? material.Name, 60, "材料名称");
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                throw new InvalidOperationException("材料名称不能为空。");
+            }
+
+            if (state.FoodMedicineMaterials.Any(item =>
+                    !string.Equals(item.Id, material.Id, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException("材料名称已存在。");
+            }
+
+            material.Name = name;
+            material.ImageUrl = NormalizeLimitedText(request.ImageUrl ?? material.ImageUrl, 500, "材料图片");
+            material.AliasNames = NormalizeLimitedText(request.AliasNames ?? material.AliasNames, 300, "别名");
+            material.OfficialSourceBatch = NormalizeLimitedText(request.OfficialSourceBatch ?? material.OfficialSourceBatch, 40, "来源批次");
+            material.Category = NormalizeLimitedText(request.Category ?? material.Category, 40, "材料分类");
+            material.NatureFlavor = NormalizeLimitedText(request.NatureFlavor ?? material.NatureFlavor, 80, "性味");
+            material.TraditionalDirection = NormalizeLimitedText(request.TraditionalDirection ?? material.TraditionalDirection, 200, "传统调理方向");
+            material.PlainEffectSummary = NormalizeLimitedText(request.PlainEffectSummary ?? material.PlainEffectSummary, 500, "功效说明");
+            material.SuitableFor = NormalizeLimitedText(request.SuitableFor ?? material.SuitableFor, 500, "适合场景");
+            material.UsageSuggestion = NormalizeLimitedText(request.UsageSuggestion ?? material.UsageSuggestion, 500, "食用建议");
+            material.Cautions = NormalizeLimitedText(request.Cautions ?? material.Cautions, 600, "注意事项");
+            material.NotForMedicalClaim = NormalizeLimitedText(
+                string.IsNullOrWhiteSpace(request.NotForMedicalClaim) ? material.NotForMedicalClaim : request.NotForMedicalClaim,
+                100,
+                "免责声明");
+            material.SortOrder = Math.Max(1, request.SortOrder ?? material.SortOrder);
+            material.Active = request.Active ?? material.Active;
+            material.UpdatedAt = DateTime.UtcNow;
+
+            if (request.Tags is not null)
+            {
+                var tags = request.Tags
+                    .Select(item => NormalizeLimitedText(item, 40, "材料标签"))
+                    .Where(item => !string.IsNullOrWhiteSpace(item))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(item => item)
+                    .ToList();
+
+                state.FoodMedicineMaterialTags.RemoveAll(item => string.Equals(item.MaterialId, material.Id, StringComparison.OrdinalIgnoreCase));
+                state.FoodMedicineMaterialTags.AddRange(tags.Select(tag => new FoodMedicineMaterialTag
+                {
+                    MaterialId = material.Id,
+                    Tag = tag
+                }));
+            }
+
+            AddLog(state, "food-medicine-material.update", new()
+            {
+                ["materialId"] = material.Id,
+                ["name"] = material.Name
+            });
+
+            return MapFoodMedicineMaterial(material, BuildFoodMedicineMaterialTagLookup(state));
+        });
+
+    public async Task<object> SaveTreatmentCycleSettingsAsync(TreatmentCycleSettingsRequest request)
+        => await MutateAsync(state =>
+        {
+            var now = DateTime.UtcNow;
+            state.TreatmentCycleSettings ??= new TreatmentCycleSettings();
+
+            var options = NormalizeTreatmentCycleOptionRequests(state, request.Options, now);
+            if (options.Count == 0)
+            {
+                throw new InvalidOperationException("请至少保留一个启用的调理周期。");
+            }
+
+            var requestedDefaultDays = request.DefaultDays.GetValueOrDefault(state.TreatmentCycleSettings.DefaultDays);
+            if (!options.Any(item => item.Active && item.Days == requestedDefaultDays))
+            {
+                requestedDefaultDays = options.Where(item => item.Active).OrderBy(item => item.SortOrder).ThenBy(item => item.Days).First().Days;
+            }
+
+            state.TreatmentCycleOptions = options;
+            state.TreatmentCycleSettings.DefaultDays = Math.Clamp(requestedDefaultDays, 1, 365);
+            state.TreatmentCycleSettings.PromptText = NormalizeTreatmentCyclePromptText(request.PromptText);
+            state.TreatmentCycleSettings.UpdatedAt = now;
+
+            AddLog(state, "treatment-cycle-settings.save", new()
+            {
+                ["defaultDays"] = state.TreatmentCycleSettings.DefaultDays.ToString(),
+                ["optionCount"] = state.TreatmentCycleOptions.Count.ToString()
+            });
+
+            return BuildTreatmentCycleSettingsResponse(state);
+        });
+
+    public async Task<object> SaveMallBulkDiscountSettingsAsync(MallBulkDiscountSettingsRequest request)
+        => await MutateAsync(state =>
+        {
+            var now = DateTime.UtcNow;
+            state.MallBulkDiscountSettings ??= new MallBulkDiscountSettings();
+            var options = NormalizeMallBulkDiscountOptionRequests(state, request.Options, now);
+            if (!options.Any(item => item.Active))
+            {
+                throw new InvalidOperationException("请至少保留一个启用的商城规格。");
+            }
+
+            var recommendedSeen = false;
+            foreach (var option in options.OrderBy(item => item.SortOrder).ThenBy(item => item.PackageSize))
+            {
+                if (!option.Recommended)
+                {
+                    continue;
+                }
+
+                if (recommendedSeen)
+                {
+                    option.Recommended = false;
+                    continue;
+                }
+
+                recommendedSeen = true;
+            }
+
+            state.MallBulkDiscountOptions = options;
+            state.MallBulkDiscountSettings.UpdatedAt = now;
+
+            AddLog(state, "mall-bulk-discount-settings.save", new()
+            {
+                ["optionCount"] = state.MallBulkDiscountOptions.Count.ToString()
+            });
+
+            return BuildMallBulkDiscountSettingsResponse(state);
+        });
+
+    public async Task<object> SaveTeaAddonGiftSettingsAsync(TeaAddonGiftSettingsRequest request)
+        => await MutateAsync(state =>
+        {
+            state.TeaAddonGiftSettings ??= new TeaAddonGiftSettings();
+            state.TeaAddonGiftSettings.GlobalFreeEnabled = request.GlobalFreeEnabled;
+            state.TeaAddonGiftSettings.UpdatedAt = DateTime.UtcNow;
+            AddLog(state, "tea-addon-gift-settings.save", new()
+            {
+                ["globalFreeEnabled"] = state.TeaAddonGiftSettings.GlobalFreeEnabled.ToString()
+            });
+            return BuildTeaAddonGiftSettingsResponse(state);
+        });
+
     public async Task<PromotionSettings> SavePromotionSettingsAsync(PromotionSettingsRequest request)
     {
         return await MutateAsync(state =>
@@ -3839,6 +4943,20 @@ public sealed class TeaService(
                 DirectMembers = state.Members.Count(item => string.Equals(item.ReferrerMemberId, memberId, StringComparison.OrdinalIgnoreCase)),
                 CityMembers = state.Members.Count(item => string.Equals(item.CityAgentMemberId, memberId, StringComparison.OrdinalIgnoreCase))
             }
+        };
+    }
+
+    public async Task<object> GetMemberInviteCardAsync(string memberId)
+    {
+        var state = await store.LoadAsync();
+        var member = state.Members.FirstOrDefault(item => string.Equals(item.Id, memberId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new KeyNotFoundException();
+
+        return new
+        {
+            MemberId = member.Id,
+            InviteCode = member.InviteCode,
+            InviteRegisterUrl = BuildInviteRegisterUrl(member.InviteCode)
         };
     }
 
@@ -4581,6 +5699,9 @@ public sealed class TeaService(
         return normalized;
     }
 
+    private static string NormalizeOnlineChatWelcomeMessage(string? value)
+        => NormalizeLimitedText(value, 500, "在线客服欢迎语");
+
     private static CustomerFeedback BuildCustomerFeedbackFromRequest(
         PlatformState state,
         CustomerFeedbackUpsertRequest request,
@@ -4614,12 +5735,11 @@ public sealed class TeaService(
             AgeRange = NormalizeLimitedText(request.AgeRange, 20, "年龄段"),
             DirectionText = string.Empty,
             CycleText = NormalizeLimitedText(request.CycleText, 50, "调理周期"),
+            StartTreatmentAt = request.StartTreatmentAt,
             Title = title,
             Summary = string.Empty,
             Content = string.Empty,
             EffectTags = string.Empty,
-            CoverImageUrl = NormalizeLimitedText(request.CoverImageUrl, 500, "展示图片"),
-            VideoUrl = NormalizeLimitedText(request.VideoUrl, 500, "展示视频"),
             SortOrder = request.SortOrder ?? existing?.SortOrder ?? NextCustomerFeedbackSortOrder(state, secondary.Id),
             Featured = request.Featured ?? existing?.Featured ?? true,
             Active = request.Active ?? existing?.Active ?? true,
@@ -4679,6 +5799,9 @@ public sealed class TeaService(
     {
         var (primary, secondary) = ResolveFeedbackCategories(state, feedback);
         var symptomNames = ResolveFeedbackSymptomNames(secondary, feedback);
+        var media = MapCustomerFeedbackMediaList(state, feedback.Id);
+        var beforeMedia = MapCustomerFeedbackMediaStage(media, "before");
+        var afterMedia = MapCustomerFeedbackMediaStage(media, "after");
         return new
         {
             feedback.Id,
@@ -4694,13 +5817,15 @@ public sealed class TeaService(
             feedback.AgeRange,
             feedback.DirectionText,
             feedback.CycleText,
+            feedback.StartTreatmentAt,
             feedback.Title,
             feedback.Summary,
             feedback.Content,
             feedback.EffectTags,
             EffectTagList = SplitFeedbackTags(feedback.EffectTags),
-            feedback.CoverImageUrl,
-            feedback.VideoUrl,
+            Media = media,
+            BeforeMedia = beforeMedia,
+            AfterMedia = afterMedia,
             feedback.SortOrder,
             feedback.Featured,
             feedback.Active,
@@ -4713,6 +5838,9 @@ public sealed class TeaService(
     {
         var (primary, secondary) = ResolveFeedbackCategories(state, feedback);
         var symptomNames = ResolveFeedbackSymptomNames(secondary, feedback);
+        var media = MapCustomerFeedbackMediaList(state, feedback.Id);
+        var beforeMedia = MapCustomerFeedbackMediaStage(media, "before");
+        var afterMedia = MapCustomerFeedbackMediaStage(media, "after");
         return new
         {
             feedback.Id,
@@ -4722,18 +5850,21 @@ public sealed class TeaService(
                 ? $"{primary?.Name ?? ""} · {secondary?.Name ?? ""}".Trim(' ', '·')
                 : feedback.DirectionText,
             feedback.CycleText,
+            feedback.StartTreatmentAt,
             feedback.Title,
             feedback.Summary,
             EffectTags = SplitFeedbackTags(feedback.EffectTags),
-            feedback.CoverImageUrl,
-            feedback.VideoUrl,
-            HasVideo = !string.IsNullOrWhiteSpace(feedback.VideoUrl),
+            Media = media,
+            BeforeMedia = beforeMedia,
+            AfterMedia = afterMedia,
+            HasVideo = CustomerFeedbackHasVideo(state, feedback.Id),
             PrimaryCategoryId = primary?.Id ?? feedback.PrimaryCategoryId,
             PrimaryCategoryName = primary?.Name ?? "",
             SecondaryCategoryId = secondary?.Id ?? feedback.SecondaryCategoryId,
             SecondaryCategoryName = secondary?.Name ?? "",
             CommonSymptoms = symptomNames.Common,
-            ExtraSymptoms = symptomNames.Extra
+            ExtraSymptoms = symptomNames.Extra,
+            feedback.UpdatedAt
         };
     }
 
@@ -4741,6 +5872,9 @@ public sealed class TeaService(
     {
         var (primary, secondary) = ResolveFeedbackCategories(state, feedback);
         var symptomNames = ResolveFeedbackSymptomNames(secondary, feedback);
+        var media = MapCustomerFeedbackMediaList(state, feedback.Id);
+        var beforeMedia = MapCustomerFeedbackMediaStage(media, "before");
+        var afterMedia = MapCustomerFeedbackMediaStage(media, "after");
         return new
         {
             feedback.Id,
@@ -4750,12 +5884,15 @@ public sealed class TeaService(
                 ? $"{primary?.Name ?? ""} · {secondary?.Name ?? ""}".Trim(' ', '·')
                 : feedback.DirectionText,
             feedback.CycleText,
+            feedback.StartTreatmentAt,
             feedback.Title,
             feedback.Summary,
             feedback.Content,
             EffectTags = SplitFeedbackTags(feedback.EffectTags),
-            feedback.CoverImageUrl,
-            feedback.VideoUrl,
+            Media = media,
+            BeforeMedia = beforeMedia,
+            AfterMedia = afterMedia,
+            HasVideo = CustomerFeedbackHasVideo(state, feedback.Id),
             PrimaryCategoryId = primary?.Id ?? feedback.PrimaryCategoryId,
             PrimaryCategoryName = primary?.Name ?? "",
             SecondaryCategoryId = secondary?.Id ?? feedback.SecondaryCategoryId,
@@ -4823,6 +5960,96 @@ public sealed class TeaService(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Take(8)
             .ToList();
+
+    private static void ReplaceCustomerFeedbackMedia(PlatformState state, string feedbackId, List<CustomerFeedbackMediaRequest>? mediaItems)
+    {
+        state.CustomerFeedbackMedia.RemoveAll(item => string.Equals(item.FeedbackId, feedbackId, StringComparison.OrdinalIgnoreCase));
+
+        var normalized = (mediaItems ?? [])
+            .Where(item => !string.IsNullOrWhiteSpace(item.StorageUrl))
+            .Select((item, index) => new CustomerFeedbackMedia
+            {
+                Id = string.IsNullOrWhiteSpace(item.Id) ? NextId(state, "customerFeedbackMedia", "feedback-media-") : item.Id.Trim(),
+                FeedbackId = feedbackId,
+                MediaType = NormalizeCustomerFeedbackMediaType(item.MediaType),
+                MediaStage = NormalizeCustomerFeedbackMediaStage(item.MediaStage),
+                StorageUrl = NormalizeLimitedText(item.StorageUrl, 500, "客户反馈媒体地址"),
+                SortOrder = item.SortOrder is > 0 ? item.SortOrder.Value : index + 1,
+                CreatedAt = DateTime.UtcNow
+            })
+            .Where(item => !string.IsNullOrWhiteSpace(item.MediaType))
+            .Where(item => !string.IsNullOrWhiteSpace(item.MediaStage))
+            .OrderBy(item => item.MediaStage == "after" ? 1 : 0)
+            .ThenBy(item => item.SortOrder)
+            .ThenBy(item => item.CreatedAt)
+            .GroupBy(item => item.MediaStage, StringComparer.OrdinalIgnoreCase)
+            .SelectMany(group => group.Select((item, index) =>
+            {
+                item.SortOrder = index + 1;
+                return item;
+            }))
+            .ToList();
+
+        state.CustomerFeedbackMedia.AddRange(normalized);
+    }
+
+    private static string NormalizeCustomerFeedbackMediaType(string? mediaType)
+    {
+        var normalized = mediaType?.Trim().ToLowerInvariant() ?? string.Empty;
+        return normalized switch
+        {
+            "image" or "cover_image" or "gallery_image" => "image",
+            "video" => "video",
+            _ => string.Empty
+        };
+    }
+
+    private static string NormalizeCustomerFeedbackMediaStage(string? mediaStage)
+    {
+        var normalized = mediaStage?.Trim().ToLowerInvariant() ?? string.Empty;
+        return normalized switch
+        {
+            "after" or "post" or "after_treatment" or "treatment_after" => "after",
+            "before" or "pre" or "before_treatment" or "treatment_before" => "before",
+            _ => "before"
+        };
+    }
+
+    private static List<object> MapCustomerFeedbackMediaList(PlatformState state, string feedbackId)
+        => state.CustomerFeedbackMedia
+            .Where(item => string.Equals(item.FeedbackId, feedbackId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.MediaStage == "after" ? 1 : 0)
+            .ThenBy(item => item.SortOrder)
+            .ThenBy(item => item.CreatedAt)
+            .ThenBy(item => item.Id)
+            .Select(MapCustomerFeedbackMedia)
+            .ToList();
+
+    private static List<object> MapCustomerFeedbackMediaStage(List<object> media, string stage)
+        => media
+            .Where(item =>
+            {
+                var property = item.GetType().GetProperty("MediaStage");
+                return string.Equals(property?.GetValue(item)?.ToString(), stage, StringComparison.OrdinalIgnoreCase);
+            })
+            .ToList();
+
+    private static object MapCustomerFeedbackMedia(CustomerFeedbackMedia media)
+        => new
+        {
+            media.Id,
+            media.FeedbackId,
+            media.MediaType,
+            media.MediaStage,
+            media.StorageUrl,
+            media.SortOrder,
+            media.CreatedAt
+        };
+
+    private static bool CustomerFeedbackHasVideo(PlatformState state, string feedbackId)
+        => state.CustomerFeedbackMedia.Any(item =>
+            string.Equals(item.FeedbackId, feedbackId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(item.MediaType, "video", StringComparison.OrdinalIgnoreCase));
 
     private static IEnumerable<ConsultationSession> GetDiaryAvailableSessions(PlatformState state, string memberId)
         => state.Sessions
@@ -5032,27 +6259,127 @@ public sealed class TeaService(
         {
             product.Id,
             product.Sku,
+            product.ProductNumber,
             product.Name,
             product.Line,
             product.Price,
+            product.BaseSalesCount,
+            SalesCount = Math.Max(0, product.BaseSalesCount),
             product.HomeRecommended,
             product.HomeRecommendSortOrder,
             product.HomeRecommendBadge,
             product.HomeRecommendText,
+            product.TeaAddonGiftEnabled,
             product.SuitableFor,
             product.Contraindications,
             product.PrimaryCategoryId,
             PrimaryCategoryName = primary?.Name ?? string.Empty,
             product.SecondaryCategoryId,
             SecondaryCategoryName = secondary?.Name ?? string.Empty,
+            ExtraSymptomIds = product.ExtraSymptomIds,
+            ExtraSymptomNames = product.ExtraSymptomIds
+                .Select(id => CreateExtraSymptomLookup(state).TryGetValue(id, out var name) ? name : string.Empty)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .ToList(),
             ProductRole = role,
             ProductRoleLabel = role == "addon" ? "附品" : "主品",
-            IsTeaDrink = IsTeaDrinkProduct(product),
+            IsTeaDrink = false,
             CoverImageUrl = cover?.StorageUrl ?? string.Empty,
             GalleryImageCount = media?.Count(item => string.Equals(item.MediaType, "gallery_image", StringComparison.OrdinalIgnoreCase)) ?? 0,
             HasVideo = media?.Any(item => string.Equals(item.MediaType, "video", StringComparison.OrdinalIgnoreCase)) ?? false
         };
     }
+
+    private static object MapTeaTreatmentSolution(
+        PlatformState state,
+        Dictionary<string, List<ProductMedia>> productMediaLookup,
+        TeaTreatmentSolution solution)
+    {
+        var product = state.Products.FirstOrDefault(item => string.Equals(item.Id, solution.ProductId, StringComparison.OrdinalIgnoreCase));
+        productMediaLookup.TryGetValue(solution.ProductId, out var media);
+        var cover = ResolveProductCoverMedia(media);
+
+        return new
+        {
+            solution.Id,
+            solution.SecondaryCategoryId,
+            solution.ProductId,
+            ImageUrl = string.IsNullOrWhiteSpace(solution.ImageUrl) ? cover?.StorageUrl ?? string.Empty : solution.ImageUrl,
+            solution.Name,
+            solution.Description,
+            solution.Days,
+            solution.Price,
+            solution.Tags,
+            solution.SortOrder,
+            solution.Active,
+            solution.CreatedAt,
+            solution.UpdatedAt,
+            ProductName = product?.Name ?? string.Empty,
+            ProductPrice = product?.Price ?? 0m
+        };
+    }
+
+    private static object MapWellnessClassArticle(PlatformState state, WellnessClassArticle article, bool includeDetail)
+    {
+        var primary = state.Categories.FirstOrDefault(item => string.Equals(item.Id, article.PrimaryCategoryId, StringComparison.OrdinalIgnoreCase));
+        var secondary = primary?.Children.FirstOrDefault(item => string.Equals(item.Id, article.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase));
+
+        return new
+        {
+            article.Id,
+            article.Title,
+            article.Summary,
+            article.CoverImageUrl,
+            article.VideoUrl,
+            ContentHtml = includeDetail ? article.ContentHtml : string.Empty,
+            article.PrimaryCategoryId,
+            PrimaryCategoryName = primary?.Name ?? string.Empty,
+            article.SecondaryCategoryId,
+            SecondaryCategoryName = secondary?.Name ?? string.Empty,
+            article.RelatedSolutionIds,
+            article.AuthorName,
+            article.VideoDurationSeconds,
+            article.ViewCount,
+            article.Tags,
+            article.SortOrder,
+            article.Featured,
+            article.BannerFeatured,
+            article.Active,
+            article.PublishedAt,
+            article.CreatedAt,
+            article.UpdatedAt,
+            HasVideo = !string.IsNullOrWhiteSpace(article.VideoUrl)
+        };
+    }
+
+    private static List<object> ResolveWellnessRelatedSolutions(PlatformState state, WellnessClassArticle article)
+    {
+        var productMediaLookup = BuildProductMediaLookup(state);
+        var manual = article.RelatedSolutionIds
+            .Select(id => state.TeaTreatmentSolutions.FirstOrDefault(item => item.Active && string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase)))
+            .Where(item => item is not null)
+            .Cast<TeaTreatmentSolution>()
+            .ToList();
+
+        var solutions = manual.Count > 0
+            ? manual
+            : state.TeaTreatmentSolutions
+                .Where(item => item.Active &&
+                    (!string.IsNullOrWhiteSpace(article.SecondaryCategoryId)
+                        ? string.Equals(item.SecondaryCategoryId, article.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase)
+                        : IsSolutionInPrimaryCategory(state, item, article.PrimaryCategoryId)))
+                .OrderBy(item => item.SortOrder)
+                .ThenBy(item => item.CreatedAt)
+                .Take(3)
+                .ToList();
+
+        return solutions.Select(item => MapTeaTreatmentSolution(state, productMediaLookup, item)).ToList();
+    }
+
+    private static bool IsSolutionInPrimaryCategory(PlatformState state, TeaTreatmentSolution solution, string primaryCategoryId)
+        => state.Categories
+            .FirstOrDefault(item => string.Equals(item.Id, primaryCategoryId, StringComparison.OrdinalIgnoreCase))
+            ?.Children.Any(child => string.Equals(child.Id, solution.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase)) == true;
 
     private static string WalletTransactionTypeLabel(string type) => type switch
     {
@@ -5083,6 +6410,30 @@ public sealed class TeaService(
         => state.Categories
             .SelectMany(item => item.Children)
             .FirstOrDefault(item => string.Equals(item.Id, secondaryCategoryId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new KeyNotFoundException();
+
+    private static TeaTreatmentSolution? ResolveTeaTreatmentSolutionForProduct(PlatformState state, Product product, string? solutionId)
+    {
+        var solutions = state.TeaTreatmentSolutions
+            .Where(item =>
+                item.Active &&
+                string.Equals(item.ProductId, product.Id, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.SecondaryCategoryId, product.SecondaryCategoryId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.CreatedAt)
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(solutionId))
+        {
+            return solutions.FirstOrDefault(item => string.Equals(item.Id, solutionId.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException("所选调理方案不存在或已停用。");
+        }
+
+        return solutions.FirstOrDefault();
+    }
+
+    private static TeaTreatmentSolution FindTeaTreatmentSolution(PlatformState state, string solutionId)
+        => state.TeaTreatmentSolutions.FirstOrDefault(item => string.Equals(item.Id, solutionId, StringComparison.OrdinalIgnoreCase))
             ?? throw new KeyNotFoundException();
 
     private static (SyndromeChildCategory Child, ExtraSymptom Symptom) FindExtraSymptom(PlatformState state, string extraSymptomId)
@@ -5175,6 +6526,46 @@ public sealed class TeaService(
         throw new InvalidOperationException($"{fieldName}必须是图片地址或图片 dataUrl。");
     }
 
+    private static string NormalizeMediaUrl(string? value, string fieldName)
+    {
+        var normalized = NormalizeLimitedText(value, 500, fieldName);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return string.Empty;
+        }
+
+        if (normalized.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("/", StringComparison.OrdinalIgnoreCase))
+        {
+            return normalized;
+        }
+
+        throw new InvalidOperationException($"{fieldName}必须是视频地址或视频 dataUrl。");
+    }
+
+    private static string NormalizeMemberHomeBackgroundImageUrl(string? value)
+    {
+        var normalized = NormalizeImageUrl(value, "会员端首页背景图");
+        return string.IsNullOrWhiteSpace(normalized) ? "/assets/member-home-bg.svg" : normalized;
+    }
+
+    private static string NormalizeMemberHomeBrandLogoImageUrl(string? value)
+        => NormalizeImageUrl(value, "会员端首页 Logo");
+
+    private static string NormalizeMemberHomeBrandName(string? value)
+    {
+        var normalized = NormalizeLimitedText(value, 30, "会员端首页品牌名");
+        return string.IsNullOrWhiteSpace(normalized) ? "一方食养馆" : normalized;
+    }
+
+    private static string NormalizeMemberHomeBrandDescription(string? value)
+    {
+        var normalized = NormalizeLimitedText(value, 60, "会员端首页品牌描述");
+        return string.IsNullOrWhiteSpace(normalized) ? "一人一方 · 药膳食养会员制" : normalized;
+    }
+
     private static string NormalizePrimaryCategoryHomeGroup(string? homeGroup)
     {
         var normalized = string.IsNullOrWhiteSpace(homeGroup)
@@ -5185,7 +6576,119 @@ public sealed class TeaService(
         {
             "viscera" => "viscera",
             "common_disease" => "common_disease",
-            _ => throw new InvalidOperationException("首页分区归属只能选择五脏六腑或常见病症。")
+            "nodule_polyp" => "nodule_polyp",
+            _ => throw new InvalidOperationException("首页分区归属只能选择五脏六腑、常见病症或结节息肉。")
+        };
+    }
+
+    private static string NormalizeHomeSectionId(PlatformState state, string? homeSectionId, string? fallbackHomeGroup)
+    {
+        var normalized = homeSectionId?.Trim() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(normalized))
+        {
+            var section = state.HomeCategorySections.FirstOrDefault(item => string.Equals(item.Id, normalized, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException("请选择有效的首页分区。");
+            return section.Id;
+        }
+
+        var fallbackGroup = NormalizePrimaryCategoryHomeGroup(fallbackHomeGroup);
+        return fallbackGroup switch
+        {
+            "viscera" => "home-section-viscera",
+            "nodule_polyp" => "home-section-nodule",
+            _ => "home-section-common"
+        };
+    }
+
+    private static string NormalizeHomeGroupFromSection(PlatformState state, string? homeSectionId, string? fallbackHomeGroup)
+    {
+        var normalized = homeSectionId?.Trim() ?? string.Empty;
+        var section = state.HomeCategorySections.FirstOrDefault(item => string.Equals(item.Id, normalized, StringComparison.OrdinalIgnoreCase));
+        if (section is null)
+        {
+            return NormalizePrimaryCategoryHomeGroup(fallbackHomeGroup);
+        }
+
+        return section.RouteType switch
+        {
+            "viscera" => "viscera",
+            "nodule" => "nodule_polyp",
+            _ => "common_disease"
+        };
+    }
+
+    private static List<object> BuildHomeCategorySectionsResponse(PlatformState state)
+    {
+        var categories = state.Categories
+            .Where(category => category.Active)
+            .Select(CloneCategoryWithDefaultLogo)
+            .ToList();
+
+        return state.HomeCategorySections
+            .Where(section => section.Active)
+            .OrderBy(section => section.SortOrder)
+            .ThenBy(section => section.Id)
+            .Select(section => new
+            {
+                section.Id,
+                section.Code,
+                section.Title,
+                section.Subtitle,
+                section.MoreLabel,
+                section.RouteType,
+                section.SortOrder,
+                Items = categories
+                    .Where(category => string.Equals(category.HomeSectionId, section.Id, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(category => category.SortOrder)
+                    .ThenBy(category => category.Id)
+                    .ToList()
+            })
+            .Where(section => section.Items.Count > 0)
+            .Cast<object>()
+            .ToList();
+    }
+
+    private static SyndromeCategory CloneCategoryWithDefaultLogo(SyndromeCategory category) => new()
+    {
+        Id = category.Id,
+        Name = category.Name,
+        Description = category.Description,
+        LogoImageUrl = ResolveDefaultCategoryLogoImageUrl(category),
+        HomeGroup = category.HomeGroup,
+        HomeSectionId = category.HomeSectionId,
+        FunctionDescriptionEnabled = category.FunctionDescriptionEnabled,
+        FunctionDescriptionHtml = category.FunctionDescriptionHtml,
+        SortOrder = category.SortOrder,
+        Active = category.Active,
+        Children = category.Children
+    };
+
+    private static string ResolveDefaultCategoryLogoImageUrl(SyndromeCategory category)
+    {
+        if (!string.IsNullOrWhiteSpace(category.LogoImageUrl))
+        {
+            return category.LogoImageUrl;
+        }
+
+        return category.Name switch
+        {
+            "肝" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-1.png",
+            "心" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-2.png",
+            "肾" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-3.png",
+            "肺" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-4.png",
+            "脾胃" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-5.png",
+            "胆" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-6.png",
+            "小肠大肠" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-7.png",
+            "膀胱三焦" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-8.png",
+            "亚健康" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-9.png",
+            "高频病症上" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-10.png",
+            "高频病症下" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-11.png",
+            "四高问题" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-12.png",
+            "疼痛问题" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-13.png",
+            "女性问题" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-14.png",
+            "男性问题" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-15.png",
+            "疑难病症" => "http://img.tonictea.ipdns.vip/admin/category-logo/defaults/cat-primary-16.png",
+            _ => string.Empty
         };
     }
 
@@ -5281,6 +6784,330 @@ public sealed class TeaService(
         return NormalizeLimitedText(keyword, 30, "热门词");
     }
 
+    private static string NormalizeTreatmentCyclePromptText(string? promptText)
+    {
+        var normalized = NormalizeLimitedText(promptText, 200, "调理周期提示语");
+        return string.IsNullOrWhiteSpace(normalized) ? DefaultTreatmentCyclePromptText : normalized;
+    }
+
+    private static List<TreatmentCycleOption> NormalizeTreatmentCycleOptionRequests(PlatformState state, List<TreatmentCycleOptionRequest>? requests, DateTime now)
+    {
+        var source = requests is { Count: > 0 }
+            ? requests
+            : DefaultTreatmentCycleOptions()
+                .Select(item => new TreatmentCycleOptionRequest(item.Id, item.Days, item.Label, item.SortOrder, item.Active))
+                .ToList();
+        var seenDays = new HashSet<int>();
+        var options = new List<TreatmentCycleOption>();
+
+        foreach (var (request, index) in source.Select((item, index) => (item, index)))
+        {
+            var days = Math.Clamp(request.Days.GetValueOrDefault(), 1, 365);
+            if (!seenDays.Add(days))
+            {
+                throw new InvalidOperationException("调理周期天数不能重复。");
+            }
+
+            var label = NormalizeLimitedText(request.Label, 50, "调理周期说明");
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                throw new InvalidOperationException("调理周期说明不能为空。");
+            }
+
+            options.Add(new TreatmentCycleOption
+            {
+                Id = string.IsNullOrWhiteSpace(request.Id) ? NextId(state, "treatmentCycleOption", "cycle-option-") : request.Id.Trim(),
+                Days = days,
+                Label = label,
+                SortOrder = Math.Max(1, request.SortOrder ?? index + 1),
+                Active = request.Active ?? true,
+                UpdatedAt = now
+            });
+        }
+
+        return options
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.Days)
+            .ToList();
+    }
+
+    private static List<TreatmentCycleOption> DefaultTreatmentCycleOptions()
+    {
+        var now = DateTime.UtcNow;
+        return
+        [
+            new() { Id = "cycle-option-10", Days = 10, Label = "尝试体验装", SortOrder = 1, Active = true, UpdatedAt = now },
+            new() { Id = "cycle-option-20", Days = 20, Label = "精准调理周期", SortOrder = 2, Active = true, UpdatedAt = now },
+            new() { Id = "cycle-option-30", Days = 30, Label = "慢性调理大周期", SortOrder = 3, Active = true, UpdatedAt = now }
+        ];
+    }
+
+    private static List<MallBulkDiscountOption> NormalizeMallBulkDiscountOptionRequests(PlatformState state, List<MallBulkDiscountOptionRequest>? requests, DateTime now)
+    {
+        var source = requests is { Count: > 0 }
+            ? requests
+            : DefaultMallBulkDiscountOptions()
+                .Select(item => new MallBulkDiscountOptionRequest(item.Id, item.PackageSize, item.Label, item.DiscountRate, item.SortOrder, item.Active, item.Recommended))
+                .ToList();
+        var seenPackageSizes = new HashSet<int>();
+        var options = new List<MallBulkDiscountOption>();
+
+        foreach (var (request, index) in source.Select((item, index) => (item, index)))
+        {
+            var packageSize = Math.Clamp(request.PackageSize.GetValueOrDefault(), 1, 999);
+            if (!seenPackageSizes.Add(packageSize))
+            {
+                throw new InvalidOperationException("商城规格份数不能重复。");
+            }
+
+            var label = NormalizeLimitedText(request.Label, 30, "商城规格名称");
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                throw new InvalidOperationException("商城规格名称不能为空。");
+            }
+
+            var discountRate = request.DiscountRate.GetValueOrDefault(100m);
+            if (discountRate < 1m || discountRate > 100m)
+            {
+                throw new InvalidOperationException("商城多购折扣率必须在 1 到 100 之间。");
+            }
+
+            options.Add(new MallBulkDiscountOption
+            {
+                Id = string.IsNullOrWhiteSpace(request.Id) ? NextId(state, "mallBulkDiscountOption", "mall-bulk-") : request.Id.Trim(),
+                PackageSize = packageSize,
+                Label = label,
+                DiscountRate = decimal.Round(discountRate, 2),
+                SortOrder = Math.Max(1, request.SortOrder ?? index + 1),
+                Active = request.Active ?? true,
+                Recommended = request.Recommended ?? false,
+                UpdatedAt = now
+            });
+        }
+
+        return options
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.PackageSize)
+            .ToList();
+    }
+
+    private static List<MallBulkDiscountOption> DefaultMallBulkDiscountOptions()
+    {
+        var now = DateTime.UtcNow;
+        return
+        [
+            new() { Id = "mall-bulk-1", PackageSize = 1, Label = "1份装", DiscountRate = 98m, SortOrder = 1, Active = true, Recommended = false, UpdatedAt = now },
+            new() { Id = "mall-bulk-3", PackageSize = 3, Label = "3份装", DiscountRate = 92m, SortOrder = 2, Active = true, Recommended = false, UpdatedAt = now },
+            new() { Id = "mall-bulk-5", PackageSize = 5, Label = "5份装", DiscountRate = 88m, SortOrder = 3, Active = true, Recommended = true, UpdatedAt = now }
+        ];
+    }
+
+    private static object BuildTreatmentCycleSettingsResponse(PlatformState state)
+    {
+        var settings = state.TreatmentCycleSettings ?? new TreatmentCycleSettings();
+        var options = (state.TreatmentCycleOptions.Count == 0 ? DefaultTreatmentCycleOptions() : state.TreatmentCycleOptions)
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.Days)
+            .Select(item => new
+            {
+                item.Id,
+                item.Days,
+                item.Label,
+                item.SortOrder,
+                item.Active,
+                item.UpdatedAt
+            })
+            .ToList();
+        var activeOptions = options.Where(item => item.Active).ToList();
+        var defaultDays = activeOptions.Any(item => item.Days == settings.DefaultDays)
+            ? settings.DefaultDays
+            : activeOptions.FirstOrDefault()?.Days ?? 20;
+
+        return new
+        {
+            DefaultDays = defaultDays,
+            PromptText = string.IsNullOrWhiteSpace(settings.PromptText) ? DefaultTreatmentCyclePromptText : settings.PromptText,
+            Options = options,
+            ActiveOptions = activeOptions,
+            UpdatedAt = settings.UpdatedAt == default ? DateTime.UtcNow : settings.UpdatedAt
+        };
+    }
+
+    private static object BuildMallBulkDiscountSettingsResponse(PlatformState state)
+    {
+        var settings = state.MallBulkDiscountSettings ?? new MallBulkDiscountSettings();
+        var options = (state.MallBulkDiscountOptions.Count == 0 ? DefaultMallBulkDiscountOptions() : state.MallBulkDiscountOptions)
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.PackageSize)
+            .Select(item => new
+            {
+                item.Id,
+                item.PackageSize,
+                item.Label,
+                item.DiscountRate,
+                item.SortOrder,
+                item.Active,
+                item.Recommended,
+                item.UpdatedAt
+            })
+            .ToList();
+        var activeOptions = options.Where(item => item.Active).ToList();
+
+        return new
+        {
+            Options = options,
+            ActiveOptions = activeOptions,
+            UpdatedAt = settings.UpdatedAt == default ? DateTime.UtcNow : settings.UpdatedAt
+        };
+    }
+
+    private static object BuildTeaAddonGiftSettingsResponse(PlatformState state)
+    {
+        var settings = state.TeaAddonGiftSettings ?? new TeaAddonGiftSettings();
+        return new
+        {
+            settings.GlobalFreeEnabled,
+            UpdatedAt = settings.UpdatedAt == default ? DateTime.UtcNow : settings.UpdatedAt
+        };
+    }
+
+    private static MallBulkDiscountOption ResolveMallBulkDiscountOption(PlatformState state, int? packageSize)
+    {
+        var options = (state.MallBulkDiscountOptions.Count == 0 ? DefaultMallBulkDiscountOptions() : state.MallBulkDiscountOptions)
+            .Where(item => item.Active)
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.PackageSize)
+            .ToList();
+        if (options.Count == 0)
+        {
+            options = DefaultMallBulkDiscountOptions();
+        }
+
+        var requestedPackageSize = Math.Max(1, packageSize ?? options.First().PackageSize);
+        return options.FirstOrDefault(item => item.PackageSize == requestedPackageSize) ?? options.First();
+    }
+
+    private static Dictionary<string, List<string>> BuildFoodMedicineMaterialTagLookup(PlatformState state)
+        => state.FoodMedicineMaterialTags
+            .Where(item => !string.IsNullOrWhiteSpace(item.MaterialId) && !string.IsNullOrWhiteSpace(item.Tag))
+            .GroupBy(item => item.MaterialId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                group => group.Key,
+                group => group
+                    .Select(item => item.Tag)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(item => item)
+                    .ToList(),
+                StringComparer.OrdinalIgnoreCase);
+
+    private static object MapFoodMedicineMaterial(FoodMedicineMaterial material, Dictionary<string, List<string>> tagsByMaterial)
+    {
+        tagsByMaterial.TryGetValue(material.Id, out var tags);
+        return new
+        {
+            material.Id,
+            material.Name,
+            material.AliasNames,
+            material.OfficialSourceBatch,
+            material.Category,
+            material.ImageUrl,
+            material.NatureFlavor,
+            material.TraditionalDirection,
+            material.PlainEffectSummary,
+            material.SuitableFor,
+            material.UsageSuggestion,
+            material.Cautions,
+            material.NotForMedicalClaim,
+            material.SortOrder,
+            material.Active,
+            material.UpdatedAt,
+            Tags = tags ?? new List<string>()
+        };
+    }
+
+    private static List<object> MapProductIngredients(List<ProductFoodMedicineIngredient> ingredients)
+        => ingredients
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.MaterialName)
+            .Select(item => new
+            {
+                item.Id,
+                item.ProductId,
+                item.MaterialId,
+                item.MaterialName,
+                item.MaterialCategory,
+                item.MaterialOfficialSourceBatch,
+                item.AmountGrams,
+                Unit = "g",
+                item.SortOrder,
+                item.CreatedAt,
+                item.UpdatedAt
+            })
+            .Cast<object>()
+            .ToList();
+
+    private static object MapMemberProductIngredient(PlatformState state, ProductFoodMedicineIngredient ingredient)
+    {
+        var material = state.FoodMedicineMaterials.FirstOrDefault(item => string.Equals(item.Id, ingredient.MaterialId, StringComparison.OrdinalIgnoreCase));
+        return new
+        {
+            ingredient.MaterialId,
+            MaterialName = material?.Name ?? ingredient.MaterialName,
+            Category = material?.Category ?? ingredient.MaterialCategory,
+            OfficialSourceBatch = material?.OfficialSourceBatch ?? ingredient.MaterialOfficialSourceBatch,
+            ImageUrl = material?.ImageUrl ?? string.Empty,
+            NatureFlavor = material?.NatureFlavor ?? string.Empty,
+            TraditionalDirection = material?.TraditionalDirection ?? string.Empty,
+            SortOrder = ingredient.SortOrder
+        };
+    }
+
+    private static object MapAdminProductForMutation(PlatformState state, Product product)
+    {
+        var extraSymptomLookup = CreateExtraSymptomLookup(state);
+        var productMediaLookup = BuildProductMediaLookup(state);
+        productMediaLookup.TryGetValue(product.Id, out var media);
+        var cover = ResolveProductCoverMedia(media);
+        var galleryCount = media?.Count(entry => string.Equals(entry.MediaType, "gallery_image", StringComparison.OrdinalIgnoreCase)) ?? 0;
+        var hasVideo = media?.Any(entry => string.Equals(entry.MediaType, "video", StringComparison.OrdinalIgnoreCase)) ?? false;
+
+        return new
+        {
+            product.Id,
+            product.Sku,
+            product.ProductNumber,
+            product.Name,
+            product.Line,
+            product.Price,
+            product.BaseSalesCount,
+            product.SortOrder,
+            product.PrimaryCategoryId,
+            product.SecondaryCategoryId,
+            product.Tags,
+            product.SuitableFor,
+            product.Contraindications,
+            product.HomeRecommended,
+            product.HomeRecommendSortOrder,
+            product.HomeRecommendBadge,
+            product.HomeRecommendText,
+            product.TeaAddonGiftEnabled,
+            product.Active,
+            product.CreatedAt,
+            ExtraSymptomIds = product.ExtraSymptomIds,
+            ExtraSymptomNames = product.ExtraSymptomIds
+                .Select(id => extraSymptomLookup.TryGetValue(id, out var symptomName) ? symptomName : string.Empty)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .ToList(),
+            ProductRole = ResolveProductRole(product),
+            ProductRoleLabel = ResolveProductRole(product) == "addon" ? "附品" : "主品",
+            CoverImageUrl = cover?.StorageUrl ?? string.Empty,
+            GalleryImageCount = galleryCount,
+            HasVideo = hasVideo,
+            IngredientCount = product.Ingredients.Count,
+            Ingredients = MapProductIngredients(product.Ingredients)
+        };
+    }
+
     private static List<object> BuildActiveSearchHotKeywords(PlatformState state)
         => state.SearchHotKeywords
             .Where(item => item.Active && !string.IsNullOrWhiteSpace(item.Keyword))
@@ -5311,6 +7138,61 @@ public sealed class TeaService(
 
         return NormalizeLimitedText(normalized, 500, "舌象照片地址");
     }
+
+    private static WellnessClassArticle FindWellnessClassArticle(PlatformState state, string articleId)
+        => state.WellnessClassArticles.FirstOrDefault(item => string.Equals(item.Id, articleId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new KeyNotFoundException();
+
+    private static void ApplyWellnessClassArticleRequest(PlatformState state, WellnessClassArticle article, WellnessClassArticleUpsertRequest request, DateTime now)
+    {
+        var primary = state.Categories.FirstOrDefault(item => string.Equals(item.Id, request.PrimaryCategoryId?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("请选择课堂所属调理大类。");
+        var secondaryId = request.SecondaryCategoryId?.Trim() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(secondaryId) &&
+            !primary.Children.Any(item => string.Equals(item.Id, secondaryId, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException("所选二级分类不属于当前调理大类。");
+        }
+
+        article.Title = NormalizeLimitedText(request.Title, 120, "课堂标题");
+        if (string.IsNullOrWhiteSpace(article.Title))
+        {
+            throw new InvalidOperationException("请填写课堂标题。");
+        }
+
+        article.Summary = NormalizeLimitedText(request.Summary, 500, "课堂摘要");
+        article.CoverImageUrl = NormalizeImageUrl(request.CoverImageUrl, "课堂封面图");
+        article.VideoUrl = NormalizeMediaUrl(request.VideoUrl, "课堂视频地址");
+        article.ContentHtml = NormalizeFunctionDescriptionHtml(request.ContentHtml);
+        article.PrimaryCategoryId = primary.Id;
+        article.SecondaryCategoryId = secondaryId;
+        article.RelatedSolutionIds = NormalizeExistingSolutionIds(state, request.RelatedSolutionIds);
+        article.AuthorName = NormalizeLimitedText(request.AuthorName, 80, "作者/食养师");
+        article.VideoDurationSeconds = Math.Max(0, request.VideoDurationSeconds ?? article.VideoDurationSeconds);
+        article.Tags = NormalizeWellnessClassTags(request.Tags);
+        article.SortOrder = request.SortOrder ?? (article.SortOrder > 0 ? article.SortOrder : NextWellnessClassSortOrder(state));
+        article.Featured = request.Featured ?? article.Featured;
+        article.BannerFeatured = request.BannerFeatured ?? article.BannerFeatured;
+        article.Active = request.Active ?? article.Active;
+        article.PublishedAt = request.PublishedAt?.ToUniversalTime() ?? (article.PublishedAt == default ? now : article.PublishedAt);
+        article.UpdatedAt = now;
+    }
+
+    private static List<string> NormalizeExistingSolutionIds(PlatformState state, IEnumerable<string>? ids)
+        => (ids ?? [])
+            .Select(item => item?.Trim() ?? string.Empty)
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(id => state.TeaTreatmentSolutions.Any(solution => string.Equals(solution.Id, id, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+    private static List<string> NormalizeWellnessClassTags(IEnumerable<string>? tags)
+        => (tags ?? [])
+            .Select(item => NormalizeLimitedText(item, 30, "课堂标签"))
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
 
     private static void ValidateProductRequest(PlatformState state, ProductUpsertRequest request, string? ignoreProductId = null)
     {
@@ -5445,11 +7327,180 @@ public sealed class TeaService(
             .ToList();
     }
 
+    private static void NormalizeTeaTreatmentSolutions(PlatformState state)
+    {
+        state.TeaTreatmentSolutions = state.TeaTreatmentSolutions
+            .Where(item => !string.IsNullOrWhiteSpace(item.SecondaryCategoryId) && !string.IsNullOrWhiteSpace(item.ProductId))
+            .OrderBy(item => item.SecondaryCategoryId)
+            .ThenBy(item => item.SortOrder)
+            .ThenBy(item => item.CreatedAt)
+            .ThenBy(item => item.Id)
+            .Select((item, index) =>
+            {
+                item.SortOrder = item.SortOrder <= 0 ? index + 1 : item.SortOrder;
+                item.Tags = NormalizeTeaTreatmentSolutionTags(item.Tags);
+                if (item.CreatedAt == default) item.CreatedAt = DateTime.UtcNow;
+                if (item.UpdatedAt == default) item.UpdatedAt = item.CreatedAt;
+                return item;
+            })
+            .ToList();
+    }
+
+    private static void NormalizeWellnessClassArticles(PlatformState state)
+    {
+        state.WellnessClassArticles = state.WellnessClassArticles
+            .Where(item => !string.IsNullOrWhiteSpace(item.Id) && !string.IsNullOrWhiteSpace(item.Title) && !string.IsNullOrWhiteSpace(item.PrimaryCategoryId))
+            .OrderBy(item => item.SortOrder)
+            .ThenByDescending(item => item.PublishedAt)
+            .ThenByDescending(item => item.CreatedAt)
+            .ThenBy(item => item.Id)
+            .Select((item, index) =>
+            {
+                item.SortOrder = item.SortOrder <= 0 ? index + 1 : item.SortOrder;
+                item.RelatedSolutionIds = NormalizeExistingSolutionIds(state, item.RelatedSolutionIds);
+                item.Tags = NormalizeWellnessClassTags(item.Tags);
+                item.Summary ??= string.Empty;
+                item.CoverImageUrl ??= string.Empty;
+                item.VideoUrl ??= string.Empty;
+                item.ContentHtml ??= string.Empty;
+                item.SecondaryCategoryId ??= string.Empty;
+                item.AuthorName ??= string.Empty;
+                item.VideoDurationSeconds = Math.Max(0, item.VideoDurationSeconds);
+                item.ViewCount = Math.Max(0, item.ViewCount);
+                if (item.PublishedAt == default) item.PublishedAt = DateTime.UtcNow;
+                if (item.CreatedAt == default) item.CreatedAt = item.PublishedAt;
+                if (item.UpdatedAt == default) item.UpdatedAt = item.CreatedAt;
+                return item;
+            })
+            .ToList();
+    }
+
+    private static int NextTeaTreatmentSolutionSortOrder(PlatformState state, string secondaryCategoryId)
+        => state.TeaTreatmentSolutions
+            .Where(item => string.Equals(item.SecondaryCategoryId, secondaryCategoryId, StringComparison.OrdinalIgnoreCase))
+            .Select(item => item.SortOrder)
+            .DefaultIfEmpty(0)
+            .Max() + 1;
+
+    private static int NextWellnessClassSortOrder(PlatformState state)
+        => state.WellnessClassArticles.Select(item => item.SortOrder).DefaultIfEmpty(0).Max() + 1;
+
+    private static Product ValidateTeaTreatmentSolutionProduct(PlatformState state, string secondaryCategoryId, string? productId)
+    {
+        var normalizedProductId = productId?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(normalizedProductId))
+        {
+            throw new InvalidOperationException("请选择对应的药膳茶饮主产品。");
+        }
+
+        var product = state.Products.FirstOrDefault(item => string.Equals(item.Id, normalizedProductId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("所选产品不存在。");
+
+        if (!product.Active || !IsCustomTeaProduct(product) || ResolveProductRole(product) != "primary" ||
+            !string.Equals(product.SecondaryCategoryId, secondaryCategoryId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("解决方案只能绑定当前二级分类下启用的药膳茶饮主产品。");
+        }
+
+        return product;
+    }
+
+    private static string NormalizeTeaTreatmentSolutionName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new InvalidOperationException("请填写解决方案名称。");
+        }
+
+        return NormalizeLimitedText(value, 80, "解决方案名称");
+    }
+
+    private static int NormalizeTeaTreatmentSolutionDays(int? days)
+    {
+        var normalized = days.GetValueOrDefault();
+        if (normalized <= 0 || normalized > 365)
+        {
+            throw new InvalidOperationException("解决方案天数必须在 1 到 365 天之间。");
+        }
+
+        return normalized;
+    }
+
+    private static decimal NormalizeTeaTreatmentSolutionPrice(decimal? price)
+    {
+        var normalized = decimal.Round(price.GetValueOrDefault(), 2);
+        if (normalized < 0)
+        {
+            throw new InvalidOperationException("解决方案价格不能小于 0。");
+        }
+
+        return normalized;
+    }
+
+    private static List<string> NormalizeTeaTreatmentSolutionTags(List<string>? tags)
+        => tags?
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .SelectMany(item => item.Split(['、', '，', ',', '|', '/', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => NormalizeLimitedText(item, 30, "解决方案标签"))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(6)
+            .ToList() ?? [];
+
     private static int NextProductSortOrder(PlatformState state)
         => state.Products.Count == 0 ? 1 : state.Products.Max(item => item.SortOrder) + 1;
 
+    private static string NextProductNumber(PlatformState state)
+    {
+        var used = state.Products
+            .Select(item => item.ProductNumber?.Trim() ?? string.Empty)
+            .Where(IsValidProductNumber)
+            .ToHashSet(StringComparer.Ordinal);
+
+        for (var value = 1; value <= 9999; value++)
+        {
+            var candidate = value.ToString("0000");
+            if (!used.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("产品编号已用尽，请清理无效产品后再试。");
+    }
+
+    private static void EnsureProductNumbers(PlatformState state)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var needsNumber = new List<Product>();
+
+        foreach (var product in state.Products.OrderBy(item => item.SortOrder).ThenBy(item => item.CreatedAt).ThenBy(item => item.Id))
+        {
+            var normalized = product.ProductNumber?.Trim() ?? string.Empty;
+            if (IsValidProductNumber(normalized) && used.Add(normalized))
+            {
+                product.ProductNumber = normalized;
+                continue;
+            }
+
+            product.ProductNumber = string.Empty;
+            needsNumber.Add(product);
+        }
+
+        foreach (var product in needsNumber)
+        {
+            product.ProductNumber = NextProductNumber(state);
+            used.Add(product.ProductNumber);
+        }
+    }
+
+    private static bool IsValidProductNumber(string value)
+        => value.Length == 4 && value.All(char.IsDigit);
+
     private static void NormalizeProducts(PlatformState state)
     {
+        EnsureProductNumbers(state);
+
         state.Products = state.Products
             .OrderBy(item => item.SortOrder)
             .ThenBy(item => item.CreatedAt)
@@ -5467,6 +7518,17 @@ public sealed class TeaService(
                     .Select(value => value.Trim())
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
+                item.Ingredients = item.Ingredients
+                    .Where(value => !string.IsNullOrWhiteSpace(value.MaterialId) && value.AmountGrams > 0)
+                    .OrderBy(value => value.SortOrder)
+                    .ThenBy(value => value.MaterialName)
+                    .Select((value, ingredientIndex) =>
+                    {
+                        value.ProductId = item.Id;
+                        value.SortOrder = ingredientIndex + 1;
+                        return value;
+                    })
+                    .ToList();
                 return item;
             })
             .ToList();
@@ -5478,6 +7540,67 @@ public sealed class TeaService(
             .Select(item => NormalizeLimitedText(item, 50, "产品标签"))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList() ?? [];
+
+    private static List<ProductFoodMedicineIngredient> NormalizeProductIngredients(
+        PlatformState state,
+        string productId,
+        List<ProductFoodMedicineIngredientRequest>? requests,
+        List<ProductFoodMedicineIngredient> existingIngredients)
+    {
+        var normalized = new List<ProductFoodMedicineIngredient>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var existingByMaterial = existingIngredients
+            .GroupBy(item => item.MaterialId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (request, index) in (requests ?? []).Select((item, index) => (item, index)))
+        {
+            var materialId = request.MaterialId?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(materialId))
+            {
+                continue;
+            }
+
+            if (!seen.Add(materialId))
+            {
+                throw new InvalidOperationException("同一产品不能重复选择相同的药食同源材料。");
+            }
+
+            var material = state.FoodMedicineMaterials.FirstOrDefault(item => string.Equals(item.Id, materialId, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException("所选药食同源材料不存在。");
+
+            var amountGrams = decimal.Round(request.AmountGrams.GetValueOrDefault(), 3);
+            if (amountGrams <= 0)
+            {
+                throw new InvalidOperationException($"{material.Name} 的单份克数必须大于0。");
+            }
+
+            existingByMaterial.TryGetValue(material.Id, out var existing);
+            normalized.Add(new ProductFoodMedicineIngredient
+            {
+                Id = existing?.Id ?? NextId(state, "productIngredient", "product-ingredient-"),
+                ProductId = productId,
+                MaterialId = material.Id,
+                MaterialName = material.Name,
+                MaterialCategory = material.Category,
+                MaterialOfficialSourceBatch = material.OfficialSourceBatch,
+                AmountGrams = amountGrams,
+                SortOrder = Math.Max(1, request.SortOrder ?? index + 1),
+                CreatedAt = existing?.CreatedAt ?? DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            });
+        }
+
+        return normalized
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.MaterialName)
+            .Select((item, index) =>
+            {
+                item.SortOrder = index + 1;
+                return item;
+            })
+            .ToList();
+    }
 
     private static List<string> NormalizeProductExtraSymptomIds(PlatformState state, string secondaryCategoryId, List<string>? extraSymptomIds)
     {
@@ -5585,6 +7708,29 @@ public sealed class TeaService(
         var fileName = $"{productId}-{mediaType}-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{Guid.NewGuid():N}.{extension}";
         await File.WriteAllBytesAsync(Path.Combine(root, fileName), bytes);
         return $"/storage/products/{fileName}";
+    }
+
+    private async Task<string> SaveCustomerFeedbackMediaFileAsync(string mediaType, byte[] bytes, string extension, string contentType)
+    {
+        if (qiniuStorage.Enabled)
+        {
+            try
+            {
+                var objectKey = qiniuStorage.BuildObjectKey("customer-feedback", mediaType, extension);
+                return await qiniuStorage.UploadAsync(bytes, objectKey, contentType);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "客户反馈媒体上传七牛失败。");
+                throw new InvalidOperationException("客户反馈媒体上传七牛失败，请检查七牛配置或稍后重试。");
+            }
+        }
+
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "storage", "customer-feedbacks"));
+        Directory.CreateDirectory(root);
+        var fileName = $"{mediaType}-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{Guid.NewGuid():N}.{extension}";
+        await File.WriteAllBytesAsync(Path.Combine(root, fileName), bytes);
+        return $"/storage/customer-feedbacks/{fileName}";
     }
 
     private async Task<string> SaveDiaryAttachmentFileAsync(string postId, string attachmentType, string dataUrl)
@@ -5698,7 +7844,7 @@ public sealed class TeaService(
         var expiredSessions = await store.ExpireStaleQueuedSessionsAsync(timeoutSeconds);
         if (expiredSessions.Count > 0)
         {
-            logger.LogInformation("Expired {ExpiredCount} stale queued live_video sessions.", expiredSessions.Count);
+            logger.LogInformation("Cleaned up {ExpiredCount} stale session presence entries.", expiredSessions.Count);
 
             foreach (var expiredSession in expiredSessions)
             {
@@ -5787,6 +7933,41 @@ public sealed class TeaService(
         }.Where(item => !string.IsNullOrWhiteSpace(item)));
     }
 
+    private static void NormalizePlanItemPricing(PlanItem item)
+    {
+        if (item.Days <= 0)
+        {
+            item.OriginalUnitPrice = decimal.Round(item.OriginalUnitPrice, 2);
+            item.UnitPrice = decimal.Round(item.UnitPrice, 2);
+            item.DiscountAmount = decimal.Round(Math.Max(0m, item.DiscountAmount), 2);
+            item.Subtotal = decimal.Round(Math.Max(0m, item.Subtotal), 2);
+            return;
+        }
+
+        var subtotal = decimal.Round(Math.Max(0m, item.Subtotal), 2);
+        var discountAmount = decimal.Round(Math.Max(0m, item.DiscountAmount), 2);
+        var originalAmount = decimal.Round(subtotal + discountAmount, 2);
+        if (originalAmount <= 0m)
+        {
+            return;
+        }
+
+        var days = Math.Max(1, item.Days);
+        var quantity = Math.Max(1, item.Quantity);
+        var aggregateDailySubtotal = decimal.Round(item.UnitPrice * days, 2);
+        var denominator = Math.Abs(aggregateDailySubtotal - subtotal) <= 0.2m
+            ? days
+            : checked(quantity * days);
+
+        item.OriginalUnitPrice = decimal.Round(originalAmount / denominator, 2);
+        item.UnitPrice = decimal.Round(subtotal / denominator, 2);
+        item.DiscountAmount = discountAmount;
+        item.Subtotal = subtotal;
+        item.DiscountRate = item.OriginalUnitPrice > 0m
+            ? decimal.Round(item.UnitPrice / item.OriginalUnitPrice * 100m, 2)
+            : 100m;
+    }
+
     private static string ResolveProductCategoryKey(string line)
     {
         if (line.Contains("茶饮", StringComparison.OrdinalIgnoreCase) || line.Contains("茶", StringComparison.OrdinalIgnoreCase))
@@ -5838,6 +8019,14 @@ public sealed class TeaService(
 
     private static string ResolveProductRole(Product product)
         => product.ExtraSymptomIds.Count > 0 ? "addon" : "primary";
+
+    private static readonly string[] MallProductLines = ["24节气茶饮", "药膳滋补", "药膳美食"];
+
+    private static bool IsCustomTeaProduct(Product product)
+        => string.Equals(product.Line, "药膳茶饮", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsMallProduct(Product product)
+        => product.Active && !IsCustomTeaProduct(product);
 
     private static bool IsTeaDrinkProduct(Product product)
         => product.Sku.StartsWith("TY", StringComparison.OrdinalIgnoreCase) ||

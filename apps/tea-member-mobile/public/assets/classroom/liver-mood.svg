@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f9fff3"/><stop offset="1" stop-color="#b9dd9f"/></linearGradient></defs>
+  <rect width="960" height="540" rx="38" fill="url(#g)"/>
+  <path d="M288 334c116-144 240-205 395-184-20 154-123 251-268 258-51 2-93-21-127-74Z" fill="#67b76b" opacity=".92"/>
+  <path d="M333 342c94-58 188-109 306-143" fill="none" stroke="#f7fff0" stroke-width="16" stroke-linecap="round"/>
+  <path d="M438 282c-8-47 15-89 71-126" fill="none" stroke="#2d7c45" stroke-width="14" stroke-linecap="round" opacity=".72"/>
+  <circle cx="716" cy="138" r="96" fill="#fff" opacity=".45"/>
+  <text x="72" y="112" fill="#32512f" font-family="Microsoft YaHei, sans-serif" font-size="54" font-weight="800">肝气调理</text>
+  <text x="76" y="168" fill="#53714a" font-family="Microsoft YaHei, sans-serif" font-size="26">情绪、睡眠与疏肝节律</text>
+</svg>

@@ -9,6 +9,7 @@ const saving = ref(false);
 const feedback = ref("");
 const managementData = ref({
   categories: [],
+  ingredientMaterials: [],
   products: [],
   stats: { total: 0, primary: 0, addon: 0, homeRecommended: 0 }
 });
@@ -38,6 +39,7 @@ const draggingGalleryMediaId = ref("");
 
 const form = reactive({
   id: "",
+  productNumber: "",
   sku: "",
   name: "",
   line: "药膳茶饮",
@@ -47,6 +49,9 @@ const form = reactive({
   primaryCategoryId: "",
   secondaryCategoryId: "",
   extraSymptomIds: [],
+  teaAddonGiftEnabled: false,
+  ingredients: [],
+  ingredientSearch: "",
   tagsText: "",
   suitableFor: "",
   contraindications: "",
@@ -59,9 +64,14 @@ const form = reactive({
 
 const lineOptions = [
   { value: "药膳茶饮", label: "药膳茶饮" },
+  { value: "24节气茶饮", label: "24节气茶饮" },
   { value: "药膳滋补", label: "药膳滋补" },
   { value: "药膳美食", label: "药膳美食" }
 ];
+
+function isMallVisibleProduct(product) {
+  return product.active && product.line !== "药膳茶饮";
+}
 
 async function api(path, options = {}) {
   const response = await fetch(apiUrl(path), {
@@ -107,6 +117,7 @@ function normalizeProducts(rawProducts) {
   return (rawProducts || []).map((product) => ({
     id: product.id || product.Id,
     sku: product.sku || product.Sku || "",
+    productNumber: product.productNumber || product.ProductNumber || "",
     name: product.name || product.Name || "",
     line: product.line || product.Line || "",
     price: Number(product.price || product.Price || 0),
@@ -122,13 +133,40 @@ function normalizeProducts(rawProducts) {
     homeRecommendBadge: product.homeRecommendBadge || product.HomeRecommendBadge || "",
     homeRecommendText: product.homeRecommendText || product.HomeRecommendText || "",
     active: typeof (product.active ?? product.Active) === "boolean" ? (product.active ?? product.Active) : true,
+    teaAddonGiftEnabled: Boolean(product.teaAddonGiftEnabled ?? product.TeaAddonGiftEnabled),
     extraSymptomIds: product.extraSymptomIds || product.ExtraSymptomIds || [],
     extraSymptomNames: product.extraSymptomNames || product.ExtraSymptomNames || [],
     productRole: String(product.productRole || product.ProductRole || "primary").toLowerCase(),
     productRoleLabel: product.productRoleLabel || product.ProductRoleLabel || "主品",
     coverImageUrl: product.coverImageUrl || product.CoverImageUrl || "",
     galleryImageCount: Number(product.galleryImageCount || product.GalleryImageCount || 0),
-    hasVideo: Boolean(product.hasVideo || product.HasVideo)
+    hasVideo: Boolean(product.hasVideo || product.HasVideo),
+    ingredientCount: Number(product.ingredientCount ?? product.IngredientCount ?? 0),
+    ingredients: normalizeIngredients(product.ingredients || product.Ingredients || [])
+  }));
+}
+
+function normalizeIngredients(rawIngredients) {
+  return (rawIngredients || []).map((item, index) => ({
+    id: item.id || item.Id || "",
+    productId: item.productId || item.ProductId || "",
+    materialId: item.materialId || item.MaterialId || "",
+    materialName: item.materialName || item.MaterialName || "",
+    materialCategory: item.materialCategory || item.MaterialCategory || "",
+    materialOfficialSourceBatch: item.materialOfficialSourceBatch || item.MaterialOfficialSourceBatch || "",
+    amountGrams: Number(item.amountGrams ?? item.AmountGrams ?? 0),
+    unit: item.unit || item.Unit || "g",
+    sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1)
+  })).sort((left, right) => left.sortOrder - right.sortOrder || left.materialName.localeCompare(right.materialName));
+}
+
+function normalizeIngredientMaterials(rawMaterials) {
+  return (rawMaterials || []).map((item) => ({
+    id: item.id || item.Id || "",
+    name: item.name || item.Name || "",
+    category: item.category || item.Category || "",
+    officialSourceBatch: item.officialSourceBatch || item.OfficialSourceBatch || "",
+    active: item.active ?? item.Active ?? true
   }));
 }
 
@@ -146,6 +184,7 @@ function normalizeProductMedia(rawMedia) {
 }
 
 const categories = computed(() => managementData.value.categories || []);
+const ingredientMaterials = computed(() => managementData.value.ingredientMaterials || []);
 const products = computed(() => managementData.value.products || []);
 const stats = computed(() => managementData.value.stats || { total: 0, primary: 0, addon: 0, homeRecommended: 0 });
 
@@ -160,10 +199,21 @@ const selectedSecondary = computed(() => secondaryOptions.value.find((item) => i
 const extraSymptomOptions = computed(() => selectedSecondary.value?.extraSymptoms || []);
 const selectedRole = computed(() => (form.extraSymptomIds.length ? "addon" : "primary"));
 const selectedRoleLabel = computed(() => (selectedRole.value === "addon" ? "附品" : "主品"));
+const teaAddonGiftAvailable = computed(() => form.line === "药膳茶饮" && selectedRole.value === "addon");
 const dialogTitle = computed(() => (form.id ? "编辑产品" : "新增产品"));
 const coverMedia = computed(() => productMedia.value.find((item) => item.mediaType === "cover_image") || null);
 const galleryMedia = computed(() => productMedia.value.filter((item) => item.mediaType === "gallery_image"));
 const videoMedia = computed(() => productMedia.value.find((item) => item.mediaType === "video") || null);
+const selectedIngredientMaterialIds = computed(() => new Set(form.ingredients.map((item) => item.materialId)));
+const ingredientMaterialOptions = computed(() => {
+  const keyword = form.ingredientSearch.trim().toLowerCase();
+  return ingredientMaterials.value
+    .filter((item) => !selectedIngredientMaterialIds.value.has(item.id))
+    .filter((item) => {
+      if (!keyword) return true;
+      return `${item.name} ${item.category} ${item.officialSourceBatch}`.toLowerCase().includes(keyword);
+    });
+});
 
 watch(
   () => filters.primaryCategoryId,
@@ -184,6 +234,7 @@ watch(
     if (!value) {
       form.secondaryCategoryId = "";
       form.extraSymptomIds = [];
+      form.teaAddonGiftEnabled = false;
       return;
     }
 
@@ -198,6 +249,18 @@ watch(
   () => {
     const validIds = new Set(extraSymptomOptions.value.map((item) => item.id));
     form.extraSymptomIds = form.extraSymptomIds.filter((id) => validIds.has(id));
+    if (!teaAddonGiftAvailable.value) {
+      form.teaAddonGiftEnabled = false;
+    }
+  }
+);
+
+watch(
+  () => [form.line, form.extraSymptomIds.length],
+  () => {
+    if (!teaAddonGiftAvailable.value) {
+      form.teaAddonGiftEnabled = false;
+    }
   }
 );
 
@@ -234,6 +297,7 @@ function productSuitableFor(product) {
 
 function resetForm() {
   form.id = "";
+  form.productNumber = "";
   form.sku = "";
   form.name = "";
   form.line = "药膳茶饮";
@@ -243,6 +307,9 @@ function resetForm() {
   form.primaryCategoryId = primaryOptions.value[0]?.id || "";
   form.secondaryCategoryId = "";
   form.extraSymptomIds = [];
+  form.teaAddonGiftEnabled = false;
+  form.ingredients = [];
+  form.ingredientSearch = "";
   form.tagsText = "";
   form.suitableFor = "";
   form.contraindications = "";
@@ -255,6 +322,7 @@ function resetForm() {
 
 function fillForm(product) {
   form.id = product.id;
+  form.productNumber = product.productNumber || "";
   form.sku = product.sku;
   form.name = product.name;
   form.line = product.line || "药膳茶饮";
@@ -264,6 +332,9 @@ function fillForm(product) {
   form.primaryCategoryId = product.primaryCategoryId || "";
   form.secondaryCategoryId = product.secondaryCategoryId || "";
   form.extraSymptomIds = [...(product.extraSymptomIds || [])];
+  form.teaAddonGiftEnabled = Boolean(product.teaAddonGiftEnabled);
+  form.ingredients = normalizeIngredients(product.ingredients || []);
+  form.ingredientSearch = "";
   form.tagsText = (product.tags || []).join("、");
   form.suitableFor = product.suitableFor || "";
   form.contraindications = product.contraindications || "";
@@ -303,6 +374,41 @@ function toggleExtraSymptom(extraSymptomId) {
   form.extraSymptomIds = [...form.extraSymptomIds, extraSymptomId];
 }
 
+function addIngredient(material) {
+  if (!material?.id || selectedIngredientMaterialIds.value.has(material.id)) return;
+  form.ingredients = [
+    ...form.ingredients,
+    {
+      id: "",
+      productId: form.id,
+      materialId: material.id,
+      materialName: material.name,
+      materialCategory: material.category,
+      materialOfficialSourceBatch: material.officialSourceBatch,
+      amountGrams: "",
+      unit: "g",
+      sortOrder: form.ingredients.length + 1
+    }
+  ];
+  form.ingredientSearch = "";
+}
+
+function removeIngredient(materialId) {
+  form.ingredients = form.ingredients
+    .filter((item) => item.materialId !== materialId)
+    .map((item, index) => ({ ...item, sortOrder: index + 1 }));
+}
+
+function moveIngredient(materialId, direction) {
+  const currentIndex = form.ingredients.findIndex((item) => item.materialId === materialId);
+  const nextIndex = currentIndex + direction;
+  if (currentIndex < 0 || nextIndex < 0 || nextIndex >= form.ingredients.length) return;
+  const next = [...form.ingredients];
+  const [moved] = next.splice(currentIndex, 1);
+  next.splice(nextIndex, 0, moved);
+  form.ingredients = next.map((item, index) => ({ ...item, sortOrder: index + 1 }));
+}
+
 async function refresh() {
   loading.value = true;
   try {
@@ -323,6 +429,7 @@ async function refresh() {
 
     managementData.value = {
       categories: normalizeCategories(result.categories || result.Categories || []),
+      ingredientMaterials: normalizeIngredientMaterials(result.ingredientMaterials || result.IngredientMaterials || []),
       products: normalizeProducts(result.products || result.Products || []),
       stats: result.stats || result.Stats || { total: 0, primary: 0, addon: 0, homeRecommended: 0 }
     };
@@ -371,6 +478,12 @@ async function saveProduct() {
     return;
   }
 
+  const invalidIngredient = form.ingredients.find((item) => !item.materialId || Number(item.amountGrams || 0) <= 0);
+  if (invalidIngredient) {
+    dialog.error = "配料克数必须大于0。";
+    return;
+  }
+
   const baseSalesCount = form.baseSalesCount === "" ? 0 : Number(form.baseSalesCount);
   if (!Number.isInteger(baseSalesCount) || baseSalesCount < 0 || baseSalesCount > 999999) {
     dialog.error = "基础销售包数必须是0到999999之间的整数。";
@@ -391,6 +504,12 @@ async function saveProduct() {
       primaryCategoryId: form.primaryCategoryId,
       secondaryCategoryId: form.secondaryCategoryId,
       extraSymptomIds: form.extraSymptomIds,
+      teaAddonGiftEnabled: teaAddonGiftAvailable.value ? Boolean(form.teaAddonGiftEnabled) : false,
+      ingredients: form.ingredients.map((item, index) => ({
+        materialId: item.materialId,
+        amountGrams: Number(item.amountGrams || 0),
+        sortOrder: index + 1
+      })),
       tags: parseTags(form.tagsText),
       suitableFor: form.suitableFor,
       contraindications: form.contraindications,
@@ -618,6 +737,28 @@ async function toggleProduct(product) {
   }
 }
 
+async function deleteProduct(product) {
+  if (!product?.id) return;
+  const confirmed = window.confirm(`确认删除产品「${product.name}」吗？删除后不可恢复；已被历史方案使用的产品将无法删除。`);
+  if (!confirmed) return;
+
+  saving.value = true;
+  try {
+    await api(`/api/admin/products/${product.id}`, {
+      method: "DELETE"
+    });
+    if (form.id === product.id) {
+      closeDialog();
+    }
+    setFeedback("产品已删除。");
+    await refresh();
+  } catch (error) {
+    setFeedback(error.message || "删除产品失败。");
+  } finally {
+    saving.value = false;
+  }
+}
+
 onMounted(async () => {
   await refresh();
   if (!form.primaryCategoryId && primaryOptions.value.length) {
@@ -641,7 +782,7 @@ onMounted(async () => {
       </div>
 
       <div class="filters-card">
-        <input v-model="filters.query" placeholder="搜索产品名称或 SKU" />
+        <input v-model="filters.query" placeholder="搜索产品名称、产品编号或 SKU" />
         <select v-model="filters.line">
           <option value="">全部产品线</option>
           <option v-for="item in lineOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
@@ -711,12 +852,17 @@ onMounted(async () => {
             <div class="product-title-row">
               <h4>{{ product.name }}</h4>
               <span class="status-chip" :class="{ addon: product.productRole === 'addon' }">{{ product.productRoleLabel }}</span>
+              <span v-if="product.teaAddonGiftEnabled && product.line === '药膳茶饮' && product.productRole === 'addon'" class="status-chip recommend">附品免费</span>
               <span class="status-chip soft">{{ product.active ? "启用中" : "已停用" }}</span>
+              <span class="status-chip" :class="{ recommend: isMallVisibleProduct(product) }">
+                {{ isMallVisibleProduct(product) ? "商城可见" : product.line === "药膳茶饮" ? "仅定制" : "商城隐藏" }}
+              </span>
               <span v-if="product.homeRecommended" class="status-chip recommend">{{ product.homeRecommendBadge || "首页推荐" }}</span>
             </div>
             <div class="product-sub-row">
-              {{ product.sku || "--" }} · {{ product.line || "未分类" }}
+              编号 {{ product.productNumber || "--" }} · SKU {{ product.sku || "--" }} · {{ product.line || "未分类" }}
               · 基础销量 {{ product.baseSalesCount || 0 }} 包
+              <template v-if="product.ingredientCount"> · 配料 {{ product.ingredientCount }} 项</template>
               <template v-if="product.galleryImageCount"> · {{ product.galleryImageCount }} 张辅图</template>
               <template v-if="product.homeRecommended"> · 推荐排序 {{ product.homeRecommendSortOrder || 999 }}</template>
             </div>
@@ -744,6 +890,7 @@ onMounted(async () => {
               <button class="ghost compact" :disabled="saving" @click="toggleProduct(product)">
                 {{ product.active ? "停用" : "启用" }}
               </button>
+              <button class="ghost danger compact" :disabled="saving" @click="deleteProduct(product)">删除</button>
             </div>
           </div>
         </article>
@@ -772,6 +919,10 @@ onMounted(async () => {
         </div>
 
         <div class="dialog-grid">
+          <label>
+            产品编号
+            <input :value="form.productNumber || '保存后自动生成'" readonly class="readonly-input" />
+          </label>
           <label>
             产品 SKU
             <input v-model="form.sku" placeholder="例如 TY001" />
@@ -842,6 +993,11 @@ onMounted(async () => {
             </button>
             <div v-if="!extraSymptomOptions.length" class="empty-inline">请先选择二级分类</div>
           </div>
+
+          <label v-if="teaAddonGiftAvailable" class="check-line gift-toggle-line">
+            <input v-model="form.teaAddonGiftEnabled" type="checkbox" />
+            此附加产品免费赠送
+          </label>
         </div>
 
         <div class="nested-card">
@@ -873,6 +1029,56 @@ onMounted(async () => {
             推荐语
             <input v-model="form.homeRecommendText" maxlength="120" placeholder="例如：适合睡眠养护人群" />
           </label>
+        </div>
+
+        <div class="nested-card ingredient-card">
+          <div class="nested-head">
+            <div>
+              <div class="panel-kicker">保密配料</div>
+              <strong>药食同源材料与单份克数</strong>
+            </div>
+            <span class="hint-text">仅后台展示，单位固定为 g，后续用于配料员打印。</span>
+          </div>
+
+          <div class="ingredient-picker">
+            <input v-model="form.ingredientSearch" type="search" placeholder="输入材料名称、分类或批次，下面列表自动筛选" />
+          </div>
+
+          <div v-if="ingredientMaterialOptions.length" class="ingredient-material-list">
+            <button
+              v-for="material in ingredientMaterialOptions"
+              :key="material.id"
+              type="button"
+              class="ingredient-material-option"
+              @click="addIngredient(material)"
+            >
+              <strong>{{ material.name }}</strong>
+              <span>{{ material.category || "未分类" }} · {{ material.officialSourceBatch || "未标注批次" }}</span>
+              <em v-if="!material.active">已停用</em>
+            </button>
+          </div>
+          <div v-else class="empty-inline">没有匹配的可添加材料</div>
+
+          <div v-if="form.ingredients.length" class="ingredient-list">
+            <article v-for="(ingredient, index) in form.ingredients" :key="ingredient.materialId" class="ingredient-row">
+              <div>
+                <strong>{{ ingredient.materialName || ingredient.materialId }}</strong>
+                <span class="hint-text">
+                  {{ ingredient.materialCategory || "材料" }} · {{ ingredient.materialOfficialSourceBatch || "已绑定材料" }}
+                </span>
+              </div>
+              <label class="amount-field">
+                <input v-model="ingredient.amountGrams" type="number" min="0.001" step="0.001" placeholder="0.000" />
+                <span>g</span>
+              </label>
+              <div class="ingredient-actions">
+                <button type="button" class="ghost compact" :disabled="index === 0" @click="moveIngredient(ingredient.materialId, -1)">上移</button>
+                <button type="button" class="ghost compact" :disabled="index === form.ingredients.length - 1" @click="moveIngredient(ingredient.materialId, 1)">下移</button>
+                <button type="button" class="ghost danger compact" @click="removeIngredient(ingredient.materialId)">删除</button>
+              </div>
+            </article>
+          </div>
+          <div v-else class="empty-inline">暂未配置配料</div>
         </div>
 
         <div class="nested-card media-card">
@@ -1316,9 +1522,116 @@ onMounted(async () => {
 .media-section,
 .media-preview-card,
 .media-gallery-item,
-.media-gallery-meta {
+.media-gallery-meta,
+.ingredient-card,
+.ingredient-list {
   display: grid;
   gap: 14px;
+}
+
+.ingredient-picker {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.ingredient-material-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 10px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.ingredient-material-option {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  min-height: 72px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(255, 255, 255, 0.92);
+  color: #10233f;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.ingredient-material-option:hover {
+  transform: translateY(-1px);
+  border-color: rgba(20, 184, 166, 0.42);
+  box-shadow: 0 12px 28px rgba(15, 118, 110, 0.12);
+}
+
+.ingredient-material-option strong {
+  font-size: 15px;
+}
+
+.ingredient-material-option span {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ingredient-material-option em {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.ingredient-row {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) 180px auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.ingredient-row > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.ingredient-row strong {
+  color: #10233f;
+  font-size: 16px;
+}
+
+.amount-field {
+  position: relative;
+}
+
+.amount-field input {
+  padding-right: 42px;
+}
+
+.amount-field span {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  color: #64748b;
+  font-weight: 900;
+}
+
+.ingredient-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .media-groups {
@@ -1437,6 +1750,12 @@ textarea:focus {
   box-shadow: 0 0 0 4px rgba(15, 143, 121, 0.08);
 }
 
+.readonly-input {
+  background: rgba(241, 245, 249, 0.86);
+  color: #64748b;
+  cursor: default;
+}
+
 textarea {
   min-height: 108px;
   resize: vertical;
@@ -1479,6 +1798,12 @@ button:disabled {
   background: rgba(241, 245, 249, 0.88);
   color: #10233f;
   border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.ghost.danger {
+  background: rgba(254, 242, 242, 0.95);
+  color: #b91c1c;
+  border-color: rgba(248, 113, 113, 0.34);
 }
 
 .error-box {
@@ -1590,6 +1915,15 @@ button:disabled {
   .price-box {
     justify-items: start;
     text-align: left;
+  }
+
+  .ingredient-picker,
+  .ingredient-row {
+    grid-template-columns: 1fr;
+  }
+
+  .ingredient-actions {
+    justify-content: flex-start;
   }
 
   .cover-thumb {

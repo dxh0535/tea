@@ -546,6 +546,7 @@ function addProduct(product) {
   selected.value.push({
     productId,
     sku: product.sku || product.Sku,
+    productNumber: product.productNumber || product.ProductNumber || "",
     name: product.name || product.Name,
     line: product.line || product.Line,
     price: Number(product.price || product.Price || 0),
@@ -969,7 +970,7 @@ onMounted(async () => {
           <p>养生茶饮按天计费，开几天就在日价基础上累加；滋补与药膳美食继续按件计费。</p>
         </div>
         <div class="board-search">
-          <input v-model="planForm.query" placeholder="搜索产品名、SKU、功效标签" />
+          <input v-model="planForm.query" placeholder="搜索产品名、产品编号、SKU、功效标签" />
           <select v-model="planForm.line">
             <option value="">全部产品线</option>
             <option value="药膳茶饮">药膳茶饮</option>
@@ -999,7 +1000,7 @@ onMounted(async () => {
             <div class="product-top">
               <div>
                 <strong>{{ product.name || product.Name }}</strong>
-                <div class="product-sub">{{ product.line || product.Line }}</div>
+                <div class="product-sub">编号 {{ product.productNumber || product.ProductNumber || "--" }} · {{ product.line || product.Line }}</div>
               </div>
               <span class="product-match">{{ productMatch(product) }}</span>
             </div>

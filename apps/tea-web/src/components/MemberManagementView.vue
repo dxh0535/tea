@@ -16,6 +16,13 @@ const loading = ref(false);
 const rechargeSubmitting = ref(false);
 const feedback = ref("");
 const search = ref("");
+const activeMemberActionId = ref("");
+const levelFilter = ref("all");
+const walletStatusFilter = ref("all");
+const spendFilter = ref("all");
+const cityFilter = ref("all");
+const registerStartDate = ref("");
+const registerEndDate = ref("");
 const managementData = ref({
   stats: { members: 0, walletAccountCount: 0, totalAvailableBalance: 0 },
   members: [],
@@ -88,8 +95,49 @@ const levelCards = computed(() =>
 );
 
 const filteredMembers = computed(() => {
-  return members.value;
+  return members.value.filter((member) => {
+    if (levelFilter.value !== "all" && currentLevelKey(member) !== levelFilter.value) return false;
+    if (walletStatusFilter.value === "opened" && !hasWallet(member)) return false;
+    if (walletStatusFilter.value === "unopened" && hasWallet(member)) return false;
+    if (spendFilter.value === "spent" && walletTotalOutAmount(member) <= 0) return false;
+    if (spendFilter.value === "unspent" && walletTotalOutAmount(member) > 0) return false;
+    if (cityFilter.value !== "all" && !cityName(member).includes(cityFilter.value)) return false;
+    if (registerStartDate.value || registerEndDate.value) {
+      const createdTime = new Date(memberCreatedAt(member)).getTime();
+      if (Number.isNaN(createdTime)) return false;
+      if (registerStartDate.value && createdTime < new Date(`${registerStartDate.value}T00:00:00`).getTime()) return false;
+      if (registerEndDate.value && createdTime > new Date(`${registerEndDate.value}T23:59:59`).getTime()) return false;
+    }
+    return true;
+  });
 });
+
+const memberLevelTabs = computed(() => [
+  { key: "all", label: "全部会员", count: Number(stats.value.members || pagination.value.totalCount || filteredMembers.value.length) },
+  ...levelCards.value.map((level) => ({
+    key: level.key,
+    label: level.label,
+    count: levelStats.value[level.key] || 0
+  }))
+]);
+
+const cityOptions = computed(() => {
+  const values = new Set();
+  members.value.forEach((member) => {
+    const value = cityName(member);
+    if (value && value !== "未设置") values.add(value);
+  });
+  return [...values].sort((left, right) => left.localeCompare(right, "zh-CN"));
+});
+
+const memberSummaryStats = computed(() => ({
+  total: Number(stats.value.members || pagination.value.totalCount || filteredMembers.value.length),
+  todayNew: members.value.filter((member) => isToday(memberCreatedAt(member))).length,
+  opened: members.value.filter((member) => hasWallet(member)).length,
+  active: members.value.filter((member) => walletTotalOutAmount(member) > 0).length,
+  silent: members.value.filter((member) => walletTotalOutAmount(member) <= 0).length,
+  totalSpend: members.value.reduce((sum, member) => sum + walletTotalOutAmount(member), 0)
+}));
 
 const levelStats = computed(() => {
   const counts = {};
@@ -223,6 +271,20 @@ function memberBirthday(item) {
   return sanitizeText(item?.birthday || item?.Birthday);
 }
 
+function memberCreatedAt(item) {
+  return item?.createdAt || item?.CreatedAt || "";
+}
+
+function isToday(value) {
+  if (!value) return false;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return false;
+  const now = new Date();
+  return date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+}
+
 function cityName(item) {
   const parts = [
     item?.provinceName || item?.ProvinceName,
@@ -244,6 +306,10 @@ function walletTotalInAmount(member) {
 
 function walletTotalOutAmount(member) {
   return Number(member?.walletTotalOutAmount || member?.WalletTotalOutAmount || 0);
+}
+
+function memberSpendCount(member) {
+  return Number(member?.orderCount || member?.OrderCount || member?.paidOrderCount || member?.PaidOrderCount || 0);
 }
 
 function hasWallet(member) {
@@ -330,6 +396,64 @@ function formatDateTime(value) {
   const hour = `${date.getHours()}`.padStart(2, "0");
   const minute = `${date.getMinutes()}`.padStart(2, "0");
   return `${year}-${month}-${day} ${hour}:${minute}`;
+}
+
+function formatDateParts(value) {
+  if (!value) return { date: "--", time: "" };
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return { date: "--", time: "" };
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  const hour = `${date.getHours()}`.padStart(2, "0");
+  const minute = `${date.getMinutes()}`.padStart(2, "0");
+  return { date: `${year}-${month}-${day}`, time: `${hour}:${minute}` };
+}
+
+function maskPhone(value) {
+  const text = String(value || "");
+  if (text.length < 7) return text || "--";
+  return `${text.slice(0, 3)}****${text.slice(-4)}`;
+}
+
+function memberInitial(member) {
+  return memberName(member).slice(0, 1) || "会";
+}
+
+function memberTags(member) {
+  const tags = [];
+  if (levelLabel(member)) tags.push(levelLabel(member));
+  if (promotionIdentity(member) !== "普通会员") tags.push(promotionIdentity(member));
+  if (walletTotalOutAmount(member) > 0) tags.push("高价值");
+  if (!hasWallet(member)) tags.push("新用户");
+  return tags.slice(0, 4);
+}
+
+function memberStatusLabel(member) {
+  return hasWallet(member) ? "已开通" : "未开通";
+}
+
+function resetMemberFilters() {
+  search.value = "";
+  levelFilter.value = "all";
+  walletStatusFilter.value = "all";
+  spendFilter.value = "all";
+  cityFilter.value = "all";
+  registerStartDate.value = "";
+  registerEndDate.value = "";
+  activeMemberActionId.value = "";
+  pagination.value.page = 1;
+  refresh();
+}
+
+function selectMemberLevelTab(key) {
+  levelFilter.value = key;
+  activeMemberActionId.value = "";
+}
+
+function toggleMemberActions(member) {
+  const id = memberId(member);
+  activeMemberActionId.value = activeMemberActionId.value === id ? "" : id;
 }
 
 function discountText(value) {
@@ -747,141 +871,153 @@ onMounted(async () => {
 
 <template>
   <div class="member-management-page">
-    <section class="hero-card">
-      <div class="hero-copy">
-        <div class="hero-kicker">会员体系</div>
-        <h2>会员管理</h2>
-        <p>一行查看会员基础信息、推广身份、会员等级和钱包余额，人工充值也可直接在当前会员行完成。</p>
+    <section class="member-console">
+      <nav class="member-level-tabs" aria-label="会员等级筛选">
+        <button
+          v-for="tab in memberLevelTabs"
+          :key="tab.key"
+          type="button"
+          :class="{ active: levelFilter === tab.key }"
+          @click="selectMemberLevelTab(tab.key)"
+        >
+          {{ tab.label }} <span>({{ tab.count }})</span>
+        </button>
+      </nav>
+
+      <div class="member-filter-bar">
+        <label class="date-range-field">
+          <span>注册时间</span>
+          <input v-model="registerStartDate" type="date" />
+          <i>-</i>
+          <input v-model="registerEndDate" type="date" />
+        </label>
+        <label>
+          <span>会员等级</span>
+          <select v-model="levelFilter">
+            <option value="all">全部</option>
+            <option v-for="level in levelCards" :key="level.key" :value="level.key">{{ level.label }}</option>
+          </select>
+        </label>
+        <label>
+          <span>会员状态</span>
+          <select v-model="walletStatusFilter">
+            <option value="all">全部</option>
+            <option value="opened">已开通</option>
+            <option value="unopened">未开通</option>
+          </select>
+        </label>
+        <label>
+          <span>消费金额</span>
+          <select v-model="spendFilter">
+            <option value="all">全部</option>
+            <option value="spent">有消费</option>
+            <option value="unspent">无消费</option>
+          </select>
+        </label>
+        <label>
+          <span>所在城市</span>
+          <select v-model="cityFilter">
+            <option value="all">全部</option>
+            <option v-for="city in cityOptions" :key="city" :value="city">{{ city }}</option>
+          </select>
+        </label>
+        <button class="member-reset-button" type="button" @click="resetMemberFilters">重置</button>
+        <button class="member-search-button" type="button" :disabled="loading" @click="handleSearch">
+          {{ loading ? "查询中" : "查询" }}
+        </button>
       </div>
 
-      <div class="hero-actions">
-        <input v-model="search" placeholder="搜索会员姓名、手机号、会员编号、城市" />
-        <button class="primary" :disabled="loading" @click="handleSearch">{{ loading ? "加载中..." : "刷新会员" }}</button>
+      <div class="member-search-row">
+        <input v-model="search" placeholder="搜索会员姓名、手机号、会员编号、城市" @keyup.enter="handleSearch" />
       </div>
 
-    </section>
+      <div class="member-stats-row">
+        <article class="member-stat-card"><i>♙</i><span>会员总数</span><strong>{{ memberSummaryStats.total }}</strong><small>当前筛选 {{ filteredMembers.length }}</small></article>
+        <article class="member-stat-card"><i>＋</i><span>今日新增</span><strong>{{ memberSummaryStats.todayNew }}</strong><small>较昨日 ↑ 0</small></article>
+        <article class="member-stat-card"><i>♕</i><span>已开通会员</span><strong>{{ memberSummaryStats.opened }}</strong><small>占比 {{ memberSummaryStats.total ? Math.round(memberSummaryStats.opened / memberSummaryStats.total * 100) : 0 }}%</small></article>
+        <article class="member-stat-card"><i>♨</i><span>活跃会员</span><strong>{{ memberSummaryStats.active }}</strong><small>有消费记录</small></article>
+        <article class="member-stat-card"><i>♮</i><span>沉默会员</span><strong>{{ memberSummaryStats.silent }}</strong><small>暂无消费</small></article>
+        <article class="member-stat-card"><i>▣</i><span>会员总消费</span><strong>{{ formatCurrency(memberSummaryStats.totalSpend) }}</strong><small>累计消费金额</small></article>
+      </div>
 
-    <section class="stats-grid">
-      <article class="stat-card">
-        <span>会员总数</span>
-        <strong>{{ Number(stats.members || 0) }}</strong>
-      </article>
-      <article class="stat-card">
-        <span>当前筛选</span>
-        <strong>{{ Number(pagination.totalCount || filteredMembers.length) }}</strong>
-      </article>
-      <article class="stat-card">
-        <span>开通钱包会员</span>
-        <strong>{{ Number(stats.walletAccountCount || 0) }}</strong>
-      </article>
-      <article class="stat-card">
-        <span>钱包总余额</span>
-        <strong>{{ formatCurrency(stats.totalAvailableBalance || 0) }}</strong>
-      </article>
-      <article v-for="level in levelCards" :key="level.key" class="stat-card level-stat">
-        <span>{{ level.label }}</span>
-        <strong>{{ levelStats[level.key] || 0 }}</strong>
-      </article>
-    </section>
-
-    <section class="panel-card member-list-panel">
-      <div class="panel-head">
-        <div>
-          <div class="panel-kicker">会员档案</div>
-          <h3>会员列表与等级设置</h3>
+      <div class="member-table-shell">
+        <div class="member-table-head">
+          <span>会员信息</span>
+          <span>食养标签</span>
+          <span>消费信息</span>
+          <span>会员状态</span>
+          <span>注册时间</span>
+          <span>最近行为</span>
+          <span>操作</span>
         </div>
-        <span class="status-chip">{{ Number(pagination.totalCount || filteredMembers.length) }} 位会员</span>
+
+        <div v-if="filteredMembers.length" class="member-table-body">
+          <article v-for="member in filteredMembers" :key="memberId(member)" class="member-table-row">
+            <div class="member-cell member-info-cell">
+              <div class="member-avatar">{{ memberInitial(member) }}</div>
+              <div>
+                <strong>{{ memberName(member) }}</strong>
+                <p>{{ maskPhone(memberPhone(member)) }} · {{ cityName(member) }}</p>
+              </div>
+            </div>
+
+            <div class="member-cell member-tags-cell">
+              <span v-for="tag in memberTags(member)" :key="`${memberId(member)}-${tag}`">{{ tag }}</span>
+              <em v-if="memberTags(member).length < 2">+{{ Math.max(1, levelDiscounts(member).length - memberTags(member).length) }}</em>
+            </div>
+
+            <div class="member-cell member-spend-cell">
+              <p>累计消费：<strong>{{ formatCurrency(walletTotalOutAmount(member)) }}</strong></p>
+              <p>最近消费：<span>{{ walletTotalOutAmount(member) > 0 ? formatDateParts(memberCreatedAt(member)).date : "--" }}</span></p>
+              <p>消费次数：<span>{{ memberSpendCount(member) }}</span></p>
+            </div>
+
+            <div class="member-cell member-status-cell">
+              <span :class="{ unopened: !hasWallet(member) }">{{ memberStatusLabel(member) }}</span>
+            </div>
+
+            <div class="member-cell member-time-cell">
+              <strong>{{ formatDateParts(memberCreatedAt(member)).date }}</strong>
+              <span>{{ formatDateParts(memberCreatedAt(member)).time }}</span>
+            </div>
+
+            <div class="member-cell member-behavior-cell">
+              <p>最近浏览：{{ walletTotalOutAmount(member) > 0 ? "四季养生" : "--" }}</p>
+              <p>最近咨询：{{ promotionStatus(member) }}</p>
+            </div>
+
+            <div class="member-cell member-action-cell">
+              <button type="button" @click="emit('open-member-profile', memberId(member))">查看详情</button>
+              <button type="button" @click="emit('open-member-profile', memberId(member))">食养方案</button>
+              <div class="member-more-wrap">
+                <button class="member-more-button" type="button" @click="toggleMemberActions(member)">...</button>
+                <div v-if="activeMemberActionId === memberId(member)" class="member-action-menu">
+                  <button type="button" @click="openRechargeDialog(member); activeMemberActionId = ''">人工充值</button>
+                  <button type="button" @click="openTransferDialog(member); activeMemberActionId = ''">结算单转入记录</button>
+                  <button type="button" @click="openRelationDialog(member); activeMemberActionId = ''">调整推广关系</button>
+                  <label>
+                    <span>会员等级设置</span>
+                    <select :value="currentLevelKey(member)" @change="openLevelDialog(member, $event.target.value); activeMemberActionId = ''">
+                      <option v-for="level in levelCards" :key="level.key" :value="level.key">{{ level.label }}</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div v-else class="empty-box">暂无符合条件的会员</div>
+
+        <PaginationBar
+          :page="pagination.page"
+          :page-size="pagination.pageSize"
+          :total-count="pagination.totalCount"
+          :total-pages="pagination.totalPages"
+          @change-page="changePage"
+          @change-page-size="changePageSize"
+        />
       </div>
-
-      <div v-if="filteredMembers.length" class="member-row-list">
-        <article v-for="member in filteredMembers" :key="memberId(member)" class="member-row-card">
-          <section class="member-block member-base">
-            <div class="member-name-row">
-              <strong class="member-name">{{ memberName(member) }}</strong>
-              <span class="status-chip soft">{{ memberCode(member) }}</span>
-            </div>
-            <div class="member-inline-meta">
-              <span>{{ memberPhone(member) }}</span>
-              <span>{{ memberGender(member) }}</span>
-              <span>{{ memberBirthday(member) }}</span>
-            </div>
-          </section>
-
-          <section class="member-block member-status">
-            <div class="info-line">
-              <span>会员等级</span>
-              <strong>{{ levelLabel(member) }}</strong>
-            </div>
-            <div class="info-line">
-              <span>推广身份</span>
-              <strong>{{ promotionIdentity(member) }}</strong>
-            </div>
-            <div class="info-line">
-              <span>推广状态</span>
-              <strong>{{ promotionStatus(member) }}</strong>
-            </div>
-            <div class="info-line">
-              <span>所属城市</span>
-              <strong>{{ cityName(member) }}</strong>
-            </div>
-          </section>
-
-          <section class="member-block wallet-block">
-            <div class="wallet-main">
-              <span>可用余额</span>
-              <strong>{{ formatCurrency(walletAvailableBalance(member)) }}</strong>
-            </div>
-            <div class="wallet-submeta">
-              <span>累计转入 {{ formatCurrency(walletTotalInAmount(member)) }}</span>
-              <span>累计支出 {{ formatCurrency(walletTotalOutAmount(member)) }}</span>
-            </div>
-            <small>{{ hasWallet(member) ? "钱包已开通" : "未开通钱包，首次充值将自动创建" }}</small>
-          </section>
-
-          <section class="member-block action-block">
-            <button class="ghost wide-button" @click="emit('open-member-profile', memberId(member))">查看档案</button>
-            <button class="primary wide-button" @click="openRechargeDialog(member)">人工充值</button>
-            <button class="ghost wide-button" @click="openTransferDialog(member)">结算单转入记录</button>
-            <button class="ghost wide-button" @click="openRelationDialog(member)">调整推广关系</button>
-          </section>
-
-          <section class="member-block level-block">
-            <div class="level-select-box">
-              <span>会员等级设置</span>
-              <select :value="currentLevelKey(member)" @change="openLevelDialog(member, $event.target.value)">
-                <option v-for="level in levelCards" :key="level.key" :value="level.key">
-                  {{ level.label }}
-                </option>
-              </select>
-            </div>
-
-            <div class="benefit-copy">{{ levelBenefits(member) }}</div>
-
-            <div class="discount-inline-list">
-              <article
-                v-for="discount in levelDiscounts(member)"
-                :key="`${memberId(member)}-${discount.categoryKey}`"
-                class="discount-inline-card"
-              >
-                <span>{{ discount.categoryLabel }}</span>
-                <strong>{{ discountText(discount.discountRate) }}</strong>
-                <small>{{ discountHint(discount.discountRate) }}</small>
-              </article>
-            </div>
-          </section>
-        </article>
-      </div>
-
-      <div v-else class="empty-box">暂无符合条件的会员</div>
-
-      <PaginationBar
-        :page="pagination.page"
-        :page-size="pagination.pageSize"
-        :total-count="pagination.totalCount"
-        :total-pages="pagination.totalPages"
-        @change-page="changePage"
-        @change-page-size="changePageSize"
-      />
     </section>
 
     <div v-if="rechargeDialog.open" class="modal-mask" @click.self="closeRechargeDialog">
@@ -1676,6 +1812,331 @@ button {
 
   .modal-actions button {
     width: 100%;
+  }
+}
+
+.member-management-page {
+  color: #2a211b;
+}
+
+.member-console {
+  overflow: visible;
+  border: 1px solid #f2e7dc;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(84, 55, 34, 0.06);
+}
+
+.member-level-tabs {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid #f0e7df;
+}
+
+.member-level-tabs button {
+  min-width: 132px;
+  height: 44px;
+  border: 1px solid #f0e4da;
+  border-radius: 8px;
+  background: #fff;
+  color: #6b5b50;
+  box-shadow: 0 8px 18px rgba(72, 48, 31, 0.04);
+}
+
+.member-level-tabs button.active {
+  border-color: #ffd8c4;
+  background: #fff1e8;
+  color: #ff5a1f;
+}
+
+.member-filter-bar {
+  display: grid;
+  grid-template-columns: 250px 170px 170px 170px 170px 78px 82px;
+  gap: 14px;
+  align-items: center;
+  padding: 18px 20px 12px;
+}
+
+.member-filter-bar label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  color: #8b7b70;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.member-filter-bar input,
+.member-filter-bar select,
+.member-search-row input,
+.member-action-menu select {
+  height: 38px;
+  border: 1px solid #eadfd5;
+  border-radius: 7px;
+  padding: 0 12px;
+  background: #fff;
+  color: #2a211b;
+  font-size: 14px;
+}
+
+.date-range-field {
+  grid-template-columns: auto 1fr auto 1fr !important;
+}
+
+.date-range-field i {
+  color: #a99b91;
+  font-style: normal;
+}
+
+.member-reset-button,
+.member-search-button {
+  height: 38px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.member-reset-button {
+  background: #f8f2ed;
+  color: #6f5d50;
+}
+
+.member-search-button {
+  background: linear-gradient(135deg, #ff7a2b, #f45116);
+  color: #fff;
+}
+
+.member-search-row {
+  padding: 0 20px 18px;
+}
+
+.member-stats-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+  padding: 0 20px 20px;
+}
+
+.member-stat-card {
+  position: relative;
+  min-height: 104px;
+  padding: 18px 16px 14px 60px;
+  border: 1px solid #eee1d5;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 8px 18px rgba(72, 48, 31, 0.04);
+}
+
+.member-stat-card i {
+  position: absolute;
+  left: 18px;
+  top: 20px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #fff3e8;
+  color: #d98a38;
+  font-style: normal;
+  font-size: 18px;
+}
+
+.member-stat-card span,
+.member-stat-card small {
+  display: block;
+  color: #8d7e73;
+  font-size: 13px;
+}
+
+.member-stat-card strong {
+  display: block;
+  margin: 8px 0 7px;
+  color: #2a211b;
+  font-size: 27px;
+  line-height: 1;
+}
+
+.member-table-shell {
+  position: relative;
+  border-top: 1px solid #f0e7df;
+}
+
+.member-table-head,
+.member-table-row {
+  display: grid;
+  grid-template-columns: 1.45fr 1.2fr 1.25fr 0.8fr 0.9fr 1.05fr 1.08fr;
+  align-items: center;
+}
+
+.member-table-head {
+  min-height: 46px;
+  padding: 0 20px;
+  background: linear-gradient(180deg, #fbf8f5, #f7f0ea);
+  color: #8a7b70;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.member-table-row {
+  position: relative;
+  min-height: 104px;
+  padding: 0 20px;
+  border-bottom: 1px solid #f0e7df;
+  background: #fff;
+}
+
+.member-cell {
+  min-width: 0;
+  padding-right: 14px;
+}
+
+.member-info-cell {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.member-avatar {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ffe3ca, #d18a3b);
+  color: #7a3a0c;
+  font-weight: 900;
+}
+
+.member-info-cell strong,
+.member-spend-cell strong,
+.member-time-cell strong {
+  color: #2b221c;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.member-info-cell p,
+.member-spend-cell p,
+.member-time-cell span,
+.member-behavior-cell p {
+  margin: 4px 0 0;
+  color: #77685e;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.member-tags-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.member-tags-cell span,
+.member-tags-cell em {
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #fff0df;
+  color: #9a5524;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.member-tags-cell span:nth-child(2n) {
+  background: #edf8ed;
+  color: #198754;
+}
+
+.member-status-cell span {
+  display: inline-flex;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #16a34a;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.member-status-cell span.unopened {
+  background: #fff0df;
+  color: #ff5a1f;
+}
+
+.member-action-cell {
+  position: relative;
+  display: grid;
+  grid-template-columns: 76px 76px 34px;
+  gap: 8px;
+  align-items: center;
+}
+
+.member-action-cell > button,
+.member-more-button,
+.member-action-menu button {
+  min-height: 32px;
+  border: 1px solid #eadfd5;
+  border-radius: 7px;
+  background: #fff;
+  color: #4b3e35;
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: none;
+}
+
+.member-more-button {
+  width: 34px;
+  padding: 0;
+}
+
+.member-more-wrap {
+  position: relative;
+}
+
+.member-action-menu {
+  position: absolute;
+  right: 0;
+  top: 38px;
+  z-index: 30;
+  display: grid;
+  gap: 8px;
+  width: 190px;
+  padding: 10px;
+  border: 1px solid #eadfd5;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 16px 32px rgba(72, 48, 31, 0.15);
+}
+
+.member-action-menu label {
+  display: grid;
+  gap: 6px;
+  color: #8a7b70;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+@media (max-width: 1500px) {
+  .member-filter-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .member-stats-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .member-table-shell {
+    overflow-x: auto;
+  }
+
+  .member-table-head,
+  .member-table-row {
+    min-width: 1180px;
   }
 }
 </style>

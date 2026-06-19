@@ -6,7 +6,12 @@ import PaginationBar from "./PaginationBar.vue";
 
 const loading = ref(false);
 const saving = ref(false);
+const mediaUploading = ref(false);
 const feedbackMessage = ref("");
+const beforeImageInputRef = ref(null);
+const beforeVideoInputRef = ref(null);
+const afterImageInputRef = ref(null);
+const afterVideoInputRef = ref(null);
 const managementData = ref({
   categories: [],
   items: [],
@@ -36,9 +41,9 @@ const form = reactive({
   anonymousName: "",
   ageRange: "",
   cycleText: "",
+  startTreatmentAt: "",
   title: "",
-  coverImageUrl: "",
-  videoUrl: "",
+  media: [],
   sortOrder: "",
   featured: true,
   active: true
@@ -55,6 +60,8 @@ const filterSecondaryOptions = computed(() => {
   }
   return categories.value.find((item) => item.id === filters.primaryCategoryId)?.children || [];
 });
+const beforeMediaItems = computed(() => form.media.filter((item) => item.mediaStage === "before"));
+const afterMediaItems = computed(() => form.media.filter((item) => item.mediaStage === "after"));
 
 async function api(path, options = {}) {
   const response = await fetch(apiUrl(path), {
@@ -116,9 +123,9 @@ function resetForm() {
     anonymousName: "",
     ageRange: "",
     cycleText: "",
+    startTreatmentAt: "",
     title: "",
-    coverImageUrl: "",
-    videoUrl: "",
+    media: [],
     sortOrder: "",
     featured: true,
     active: true
@@ -142,9 +149,9 @@ function openEditDialog(item) {
     anonymousName: item.anonymousName || "",
     ageRange: item.ageRange || "",
     cycleText: item.cycleText || "",
+    startTreatmentAt: toDateTimeLocalInput(item.startTreatmentAt || item.StartTreatmentAt || ""),
     title: item.title || "",
-    coverImageUrl: item.coverImageUrl || "",
-    videoUrl: item.videoUrl || "",
+    media: normalizeFeedbackMedia(item.media || item.Media || []),
     sortOrder: item.sortOrder || "",
     featured: Boolean(item.featured),
     active: Boolean(item.active)
@@ -179,16 +186,118 @@ function buildPayload() {
     ageRange: form.ageRange,
     directionText: "",
     cycleText: form.cycleText,
+    startTreatmentAt: form.startTreatmentAt || null,
     title: form.title,
     summary: "",
     content: "",
     effectTags: "",
-    coverImageUrl: form.coverImageUrl,
-    videoUrl: form.videoUrl,
+    media: form.media.map((item, index) => ({
+      id: String(item.id || "").startsWith("local-") ? null : item.id,
+      mediaType: item.mediaType,
+      mediaStage: item.mediaStage,
+      storageUrl: item.storageUrl,
+      sortOrder: form.media.filter((candidate) => candidate.mediaStage === item.mediaStage).indexOf(item) + 1 || index + 1
+    })),
     sortOrder: form.sortOrder ? Number(form.sortOrder) : null,
     featured: form.featured,
     active: form.active
   };
+}
+
+function normalizeFeedbackMedia(rawMedia) {
+  return (rawMedia || [])
+    .map((item, index) => ({
+      id: item.id || item.Id || `local-${Date.now()}-${index}`,
+      mediaType: String(item.mediaType || item.MediaType || "image").toLowerCase(),
+      mediaStage: normalizeMediaStage(item.mediaStage || item.MediaStage || "before"),
+      storageUrl: item.storageUrl || item.StorageUrl || "",
+      sortOrder: Number(item.sortOrder || item.SortOrder || index + 1),
+      createdAt: item.createdAt || item.CreatedAt || ""
+    }))
+    .filter((item) => item.storageUrl)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("读取文件失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function normalizeMediaStage(value) {
+  return String(value || "").toLowerCase() === "after" ? "after" : "before";
+}
+
+function mediaStageLabel(stage) {
+  return normalizeMediaStage(stage) === "after" ? "调理后" : "调理前";
+}
+
+async function uploadFeedbackMedia(files, mediaType, mediaStage, inputElement) {
+  if (!files?.length) {
+    if (inputElement) inputElement.value = "";
+    return;
+  }
+
+  mediaUploading.value = true;
+  dialog.error = "";
+  try {
+    for (const file of Array.from(files)) {
+      const dataUrl = await fileToDataUrl(file);
+      const result = await api("/api/admin/customer-feedback-media/upload", {
+        method: "POST",
+        body: JSON.stringify({ mediaType, mediaStage, dataUrl })
+      });
+      const media = result.media || result.Media || {};
+      const normalizedStage = normalizeMediaStage(media.mediaStage || media.MediaStage || mediaStage);
+      form.media.push({
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        mediaType: media.mediaType || media.MediaType || mediaType,
+        mediaStage: normalizedStage,
+        storageUrl: media.storageUrl || media.StorageUrl || "",
+        sortOrder: form.media.filter((item) => item.mediaStage === normalizedStage).length + 1,
+        createdAt: new Date().toISOString()
+      });
+    }
+    setFeedback(`${mediaStageLabel(mediaStage)}${mediaType === "video" ? "视频" : "图片"}已上传`);
+  } catch (error) {
+    dialog.error = error.message || "上传失败";
+  } finally {
+    mediaUploading.value = false;
+    if (inputElement) inputElement.value = "";
+  }
+}
+
+async function handleImageSelected(event) {
+  await uploadFeedbackMedia(event.target.files, "image", event.target.dataset.stage, event.target);
+}
+
+async function handleVideoSelected(event) {
+  await uploadFeedbackMedia(event.target.files, "video", event.target.dataset.stage, event.target);
+}
+
+function mediaGlobalIndex(media) {
+  return form.media.findIndex((item) => item === media || item.id === media.id);
+}
+
+function removeMedia(media) {
+  const index = mediaGlobalIndex(media);
+  if (index >= 0) form.media.splice(index, 1);
+}
+
+function moveMedia(media, direction) {
+  const stageItems = form.media.filter((item) => item.mediaStage === media.mediaStage);
+  const stageIndex = stageItems.findIndex((item) => item === media || item.id === media.id);
+  const targetStageIndex = stageIndex + direction;
+  if (stageIndex < 0 || targetStageIndex < 0 || targetStageIndex >= stageItems.length) return;
+
+  const sourceIndex = mediaGlobalIndex(media);
+  const targetIndex = mediaGlobalIndex(stageItems[targetStageIndex]);
+  if (sourceIndex < 0 || targetIndex < 0) return;
+  const [item] = form.media.splice(sourceIndex, 1);
+  form.media.splice(targetIndex, 0, item);
 }
 
 async function saveFeedback() {
@@ -249,6 +358,14 @@ function resetFilters() {
 function formatDate(value) {
   if (!value) return "--";
   return new Date(value).toLocaleString("zh-CN", { hour12: false });
+}
+
+function toDateTimeLocalInput(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 watch(
@@ -326,6 +443,7 @@ onMounted(() => loadData(1));
             <span>{{ item.ageRange || "年龄未填" }}</span>
             <span>{{ item.primaryCategoryName }} / {{ item.secondaryCategoryName }}</span>
             <span>{{ item.cycleText || "周期未填" }}</span>
+            <span>开始 {{ formatDate(item.startTreatmentAt || item.StartTreatmentAt) }}</span>
           </div>
           <div class="tag-line">
             <span v-for="symptom in item.commonSymptomNames" :key="`common-${symptom}`">常见：{{ symptom }}</span>
@@ -388,6 +506,10 @@ onMounted(() => loadData(1));
             <input v-model="form.cycleText" placeholder="例如：14天 / 1个月" />
           </label>
           <label>
+            开始调理时间
+            <input v-model="form.startTreatmentAt" type="datetime-local" />
+          </label>
+          <label>
             排序
             <input v-model="form.sortOrder" type="number" placeholder="不填自动排到最后" />
           </label>
@@ -395,15 +517,75 @@ onMounted(() => loadData(1));
             反馈标题
             <input v-model="form.title" placeholder="例如：从夜间易醒到睡眠更踏实" />
           </label>
-          <label>
-            展示图片地址
-            <input v-model="form.coverImageUrl" placeholder="脱敏图片 URL，可为空" />
-          </label>
-          <label>
-            展示视频地址
-            <input v-model="form.videoUrl" placeholder="脱敏视频 URL，可为空" />
-          </label>
         </div>
+
+        <section class="media-uploader">
+          <div class="media-uploader-head">
+            <div>
+              <div class="section-kicker">反馈媒体</div>
+              <h3>调理前 / 调理后</h3>
+            </div>
+            <span>{{ form.media.length }} 个媒体</span>
+          </div>
+
+          <input ref="beforeImageInputRef" data-stage="before" type="file" accept="image/*" multiple class="file-input-hidden" @change="handleImageSelected" />
+          <input ref="beforeVideoInputRef" data-stage="before" type="file" accept="video/*" multiple class="file-input-hidden" @change="handleVideoSelected" />
+          <input ref="afterImageInputRef" data-stage="after" type="file" accept="image/*" multiple class="file-input-hidden" @change="handleImageSelected" />
+          <input ref="afterVideoInputRef" data-stage="after" type="file" accept="video/*" multiple class="file-input-hidden" @change="handleVideoSelected" />
+
+          <div class="media-stage-grid">
+            <section class="media-stage-card">
+              <div class="media-stage-head">
+                <strong>调理前</strong>
+                <span>{{ beforeMediaItems.length }} 个媒体</span>
+              </div>
+              <div class="media-actions">
+                <button class="ghost-btn" type="button" :disabled="mediaUploading" @click="beforeImageInputRef?.click()">上传前图片</button>
+                <button class="ghost-btn" type="button" :disabled="mediaUploading" @click="beforeVideoInputRef?.click()">上传前视频</button>
+              </div>
+
+              <div v-if="beforeMediaItems.length" class="feedback-media-grid">
+                <article v-for="(media, index) in beforeMediaItems" :key="media.id || media.storageUrl" class="feedback-media-card">
+                  <img v-if="media.mediaType === 'image'" :src="media.storageUrl" alt="调理前客户反馈图片" />
+                  <video v-else :src="media.storageUrl" controls playsinline></video>
+                  <div class="media-card-actions">
+                    <span>调理前{{ media.mediaType === "video" ? "视频" : "图片" }} {{ index + 1 }}</span>
+                    <button type="button" class="ghost-btn mini" :disabled="index === 0" @click="moveMedia(media, -1)">上移</button>
+                    <button type="button" class="ghost-btn mini" :disabled="index === beforeMediaItems.length - 1" @click="moveMedia(media, 1)">下移</button>
+                    <button type="button" class="danger-btn mini" @click="removeMedia(media)">删除</button>
+                  </div>
+                </article>
+              </div>
+              <div v-else class="empty-media">暂无调理前图片或视频</div>
+            </section>
+
+            <section class="media-stage-card">
+              <div class="media-stage-head">
+                <strong>调理后</strong>
+                <span>{{ afterMediaItems.length }} 个媒体</span>
+              </div>
+              <div class="media-actions">
+                <button class="ghost-btn" type="button" :disabled="mediaUploading" @click="afterImageInputRef?.click()">上传后图片</button>
+                <button class="ghost-btn" type="button" :disabled="mediaUploading" @click="afterVideoInputRef?.click()">上传后视频</button>
+              </div>
+
+              <div v-if="afterMediaItems.length" class="feedback-media-grid">
+                <article v-for="(media, index) in afterMediaItems" :key="media.id || media.storageUrl" class="feedback-media-card">
+                  <img v-if="media.mediaType === 'image'" :src="media.storageUrl" alt="调理后客户反馈图片" />
+                  <video v-else :src="media.storageUrl" controls playsinline></video>
+                  <div class="media-card-actions">
+                    <span>调理后{{ media.mediaType === "video" ? "视频" : "图片" }} {{ index + 1 }}</span>
+                    <button type="button" class="ghost-btn mini" :disabled="index === 0" @click="moveMedia(media, -1)">上移</button>
+                    <button type="button" class="ghost-btn mini" :disabled="index === afterMediaItems.length - 1" @click="moveMedia(media, 1)">下移</button>
+                    <button type="button" class="danger-btn mini" @click="removeMedia(media)">删除</button>
+                  </div>
+                </article>
+              </div>
+              <div v-else class="empty-media">暂无调理后图片或视频</div>
+            </section>
+          </div>
+          <p class="media-stage-tip">{{ mediaUploading ? "上传中..." : "调理前和调理后都支持多张图片或多个视频。" }}</p>
+        </section>
 
         <div class="symptom-picker" v-if="selectedSecondary">
           <div>
@@ -568,6 +750,12 @@ textarea {
   color: #c82020;
 }
 
+.mini {
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+
 .feedback-list {
   display: grid;
   gap: 14px;
@@ -698,6 +886,119 @@ textarea {
 
 .form-grid .wide {
   grid-column: 1 / -1;
+}
+
+.file-input-hidden {
+  display: none;
+}
+
+.media-uploader {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid #e1edf2;
+  border-radius: 22px;
+  background: #fbfefd;
+}
+
+.media-uploader-head,
+.media-actions,
+.media-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.media-uploader-head {
+  justify-content: space-between;
+}
+
+.media-uploader-head h3 {
+  margin-top: 4px;
+  color: #061733;
+}
+
+.media-uploader-head span,
+.media-actions span {
+  color: #6b7c8f;
+  font-weight: 800;
+}
+
+.media-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.media-stage-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e1edf2;
+  border-radius: 18px;
+  background: #ffffff;
+}
+
+.media-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.media-stage-head strong {
+  color: #061733;
+  font-size: 18px;
+}
+
+.media-stage-head span,
+.media-stage-tip {
+  color: #6b7c8f;
+  font-weight: 800;
+}
+
+.feedback-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.feedback-media-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e1edf2;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.feedback-media-card img,
+.feedback-media-card video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 14px;
+  background: #edf4f7;
+}
+
+.media-card-actions {
+  flex-wrap: wrap;
+}
+
+.media-card-actions span {
+  margin-right: auto;
+  color: #19324f;
+  font-weight: 900;
+}
+
+.empty-media {
+  padding: 26px;
+  border: 1px dashed #cbdce4;
+  border-radius: 18px;
+  color: #6b7c8f;
+  text-align: center;
+  font-weight: 800;
 }
 
 .symptom-picker {

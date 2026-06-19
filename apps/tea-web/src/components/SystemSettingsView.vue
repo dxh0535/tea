@@ -5,10 +5,50 @@ import { apiUrl } from "../lib/api";
 const loading = ref(false);
 const saving = ref(false);
 const savingSearchKeywords = ref(false);
+const savingConsultationSettings = ref(false);
+const savingPaymentSettings = ref(false);
+const savingTreatmentCycleSettings = ref(false);
+const savingMallBulkDiscountSettings = ref(false);
+const savingTeaAddonGiftSettings = ref(false);
+const savingMemberHomeSettings = ref(false);
+const uploadingHomeBackground = ref(false);
+const uploadingHomeLogo = ref(false);
 const feedback = ref("");
 const settingsData = ref({
   membershipLevels: [],
-  searchHotKeywords: []
+  searchHotKeywords: [],
+  memberHomeSettings: {
+    backgroundImageUrl: "/assets/member-home-bg.svg",
+    brandLogoImageUrl: "",
+    brandName: "一方食养馆",
+    brandDescription: "一人一方 · 药膳食养会员制"
+  },
+  consultationSettings: {
+    liveVideoEnabled: true,
+    onlineChatWelcomeMessage: "您好，我是在线食养顾问，已经收到您的咨询。您可以先描述症状、调理需求，或发送舌象图片/视频，我们会尽快为您服务。"
+  },
+  paymentSettings: {
+    walletPaymentEnabled: true
+  },
+  treatmentCycleSettings: {
+    defaultDays: 20,
+    promptText: "客服将根据您的情况给您联系，调整调理周期。",
+    options: [
+      { id: "cycle-option-10", days: 10, label: "尝试体验装", sortOrder: 1, active: true },
+      { id: "cycle-option-20", days: 20, label: "精准调理周期", sortOrder: 2, active: true },
+      { id: "cycle-option-30", days: 30, label: "慢性调理大周期", sortOrder: 3, active: true }
+    ]
+  },
+  mallBulkDiscountSettings: {
+    options: [
+      { id: "mall-bulk-1", packageSize: 1, label: "1份装", discountRate: 98, sortOrder: 1, active: true, recommended: false },
+      { id: "mall-bulk-3", packageSize: 3, label: "3份装", discountRate: 92, sortOrder: 2, active: true, recommended: false },
+      { id: "mall-bulk-5", packageSize: 5, label: "5份装", discountRate: 88, sortOrder: 3, active: true, recommended: true }
+    ]
+  },
+  teaAddonGiftSettings: {
+    globalFreeEnabled: false
+  }
 });
 
 const categoryOptions = [
@@ -79,6 +119,86 @@ function normalizeSearchHotKeywords(keywords) {
     .sort((left, right) => left.sortOrder - right.sortOrder);
 }
 
+function normalizeConsultationSettings(settings) {
+  return {
+    liveVideoEnabled: settings?.liveVideoEnabled ?? settings?.LiveVideoEnabled ?? true,
+    onlineChatWelcomeMessage: settings?.onlineChatWelcomeMessage ?? settings?.OnlineChatWelcomeMessage ?? ""
+  };
+}
+
+function normalizePaymentSettings(settings) {
+  return {
+    walletPaymentEnabled: settings?.walletPaymentEnabled ?? settings?.WalletPaymentEnabled ?? true
+  };
+}
+
+function normalizeTreatmentCycleSettings(settings) {
+  const rawOptions = settings?.options || settings?.Options || settings?.activeOptions || settings?.ActiveOptions || [];
+  const options = rawOptions
+    .map((item, index) => ({
+      id: item.id || item.Id || "",
+      days: Number(item.days ?? item.Days ?? 0) || 0,
+      label: item.label || item.Label || "",
+      sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1) || index + 1,
+      active: item.active ?? item.Active ?? true,
+      updatedAt: item.updatedAt || item.UpdatedAt || ""
+    }))
+    .sort((left, right) => left.sortOrder - right.sortOrder || left.days - right.days);
+  const fallbackOptions = [
+    { id: "cycle-option-10", days: 10, label: "尝试体验装", sortOrder: 1, active: true },
+    { id: "cycle-option-20", days: 20, label: "精准调理周期", sortOrder: 2, active: true },
+    { id: "cycle-option-30", days: 30, label: "慢性调理大周期", sortOrder: 3, active: true }
+  ];
+  return {
+    defaultDays: Number(settings?.defaultDays ?? settings?.DefaultDays ?? 20) || 20,
+    promptText: settings?.promptText || settings?.PromptText || "客服将根据您的情况给您联系，调整调理周期。",
+    options: options.length ? options : fallbackOptions
+  };
+}
+
+function normalizeMallBulkDiscountSettings(settings) {
+  const rawOptions = settings?.options || settings?.Options || settings?.activeOptions || settings?.ActiveOptions || [];
+  const options = rawOptions
+    .map((item, index) => ({
+      id: item.id || item.Id || "",
+      packageSize: Number(item.packageSize ?? item.PackageSize ?? 0) || 0,
+      label: item.label || item.Label || "",
+      discountRate: Number(item.discountRate ?? item.DiscountRate ?? 100) || 100,
+      sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1) || index + 1,
+      active: item.active ?? item.Active ?? true,
+      recommended: item.recommended ?? item.Recommended ?? false,
+      updatedAt: item.updatedAt || item.UpdatedAt || ""
+    }))
+    .filter((item) => item.packageSize > 0)
+    .sort((left, right) => left.sortOrder - right.sortOrder || left.packageSize - right.packageSize);
+  const fallbackOptions = [
+    { id: "mall-bulk-1", packageSize: 1, label: "1份装", discountRate: 98, sortOrder: 1, active: true, recommended: false },
+    { id: "mall-bulk-3", packageSize: 3, label: "3份装", discountRate: 92, sortOrder: 2, active: true, recommended: false },
+    { id: "mall-bulk-5", packageSize: 5, label: "5份装", discountRate: 88, sortOrder: 3, active: true, recommended: true }
+  ];
+  return {
+    options: options.length ? options : fallbackOptions,
+    updatedAt: settings?.updatedAt || settings?.UpdatedAt || ""
+  };
+}
+
+function normalizeTeaAddonGiftSettings(settings) {
+  return {
+    globalFreeEnabled: settings?.globalFreeEnabled ?? settings?.GlobalFreeEnabled ?? false,
+    updatedAt: settings?.updatedAt || settings?.UpdatedAt || ""
+  };
+}
+
+function normalizeMemberHomeSettings(settings) {
+  return {
+    backgroundImageUrl: settings?.backgroundImageUrl || settings?.BackgroundImageUrl || "/assets/member-home-bg.svg",
+    brandLogoImageUrl: settings?.brandLogoImageUrl || settings?.BrandLogoImageUrl || "",
+    brandName: settings?.brandName || settings?.BrandName || "一方食养馆",
+    brandDescription: settings?.brandDescription || settings?.BrandDescription || "一人一方 · 药膳食养会员制",
+    updatedAt: settings?.updatedAt || settings?.UpdatedAt || ""
+  };
+}
+
 function discountText(value) {
   const rate = Number(value || 100);
   if (rate === 100) return "无折扣";
@@ -110,17 +230,134 @@ function updateDiscount(levelKey, categoryKey, value) {
 async function refresh() {
   loading.value = true;
   try {
-    const [levelsResult, searchResult] = await Promise.all([
+    const [levelsResult, searchResult, consultationResult, paymentResult, memberHomeResult, treatmentCycleResult, mallBulkResult, teaAddonGiftResult] = await Promise.all([
       api("/api/admin/membership-levels"),
-      api("/api/admin/search-hot-keywords")
+      api("/api/admin/search-hot-keywords"),
+      api("/api/admin/consultation-settings"),
+      api("/api/admin/payment-settings"),
+      api("/api/admin/member-home-settings"),
+      api("/api/admin/treatment-cycle-settings"),
+      api("/api/admin/mall-bulk-discount-settings"),
+      api("/api/admin/tea-addon-gift-settings")
     ]);
     settingsData.value = {
       membershipLevels: normalizeLevels(levelsResult.membershipLevels || levelsResult.MembershipLevels || []),
-      searchHotKeywords: normalizeSearchHotKeywords(searchResult.keywords || searchResult.Keywords || [])
+      searchHotKeywords: normalizeSearchHotKeywords(searchResult.keywords || searchResult.Keywords || []),
+      consultationSettings: normalizeConsultationSettings(consultationResult.settings || consultationResult.Settings),
+      paymentSettings: normalizePaymentSettings(paymentResult.settings || paymentResult.Settings),
+      treatmentCycleSettings: normalizeTreatmentCycleSettings(treatmentCycleResult.settings || treatmentCycleResult.Settings),
+      mallBulkDiscountSettings: normalizeMallBulkDiscountSettings(mallBulkResult.settings || mallBulkResult.Settings),
+      teaAddonGiftSettings: normalizeTeaAddonGiftSettings(teaAddonGiftResult.settings || teaAddonGiftResult.Settings),
+      memberHomeSettings: normalizeMemberHomeSettings(memberHomeResult.settings || memberHomeResult.Settings)
     };
   } finally {
     loading.value = false;
   }
+}
+
+async function uploadAdminImageFile(file, type, label) {
+  if (!file) return "";
+  if (!file.type.startsWith("image/")) {
+    throw new Error(`请选择图片格式的${label}。`);
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error(`${label}图片不能超过 5MB。`);
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("type", type);
+
+  const response = await fetch(apiUrl("/api/storage/admin/image"), {
+    method: "POST",
+    body: formData
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.message || data.Message || data.detail || data.title || `${label}上传失败`);
+  }
+
+  return data.url || data.Url || "";
+}
+
+async function saveMemberHomeSettings() {
+  savingMemberHomeSettings.value = true;
+  try {
+    const result = await api("/api/admin/member-home-settings", {
+      method: "POST",
+      body: JSON.stringify({
+        backgroundImageUrl: settingsData.value.memberHomeSettings.backgroundImageUrl,
+        brandLogoImageUrl: settingsData.value.memberHomeSettings.brandLogoImageUrl,
+        brandName: settingsData.value.memberHomeSettings.brandName,
+        brandDescription: settingsData.value.memberHomeSettings.brandDescription
+      })
+    });
+    settingsData.value = {
+      ...settingsData.value,
+      memberHomeSettings: normalizeMemberHomeSettings(result.settings || result.Settings)
+    };
+    setFeedback("会员端首页设置已保存");
+  } finally {
+    savingMemberHomeSettings.value = false;
+  }
+}
+
+async function handleHomeBackgroundSelected(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+
+  uploadingHomeBackground.value = true;
+  try {
+    const url = await uploadAdminImageFile(file, "member-home-bg", "首页背景");
+    settingsData.value = {
+      ...settingsData.value,
+      memberHomeSettings: {
+        ...settingsData.value.memberHomeSettings,
+        backgroundImageUrl: url
+      }
+    };
+    await saveMemberHomeSettings();
+    setFeedback("首页背景图已上传并保存");
+  } catch (error) {
+    setFeedback(error.message || "首页背景图上传失败，请稍后再试。");
+  } finally {
+    uploadingHomeBackground.value = false;
+    event.target.value = "";
+  }
+}
+
+async function handleHomeLogoSelected(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+
+  uploadingHomeLogo.value = true;
+  try {
+    const url = await uploadAdminImageFile(file, "member-home-logo", "首页 Logo");
+    settingsData.value = {
+      ...settingsData.value,
+      memberHomeSettings: {
+        ...settingsData.value.memberHomeSettings,
+        brandLogoImageUrl: url
+      }
+    };
+    await saveMemberHomeSettings();
+    setFeedback("首页 Logo 已上传并保存");
+  } catch (error) {
+    setFeedback(error.message || "首页 Logo 上传失败，请稍后再试。");
+  } finally {
+    uploadingHomeLogo.value = false;
+    event.target.value = "";
+  }
+}
+
+function updateMemberHomeSettings(patch) {
+  settingsData.value = {
+    ...settingsData.value,
+    memberHomeSettings: {
+      ...settingsData.value.memberHomeSettings,
+      ...patch
+    }
+  };
 }
 
 async function saveDiscounts() {
@@ -154,6 +391,264 @@ async function saveDiscounts() {
   } finally {
     saving.value = false;
   }
+}
+
+async function saveConsultationSettings() {
+  savingConsultationSettings.value = true;
+  try {
+    const result = await api("/api/admin/consultation-settings", {
+      method: "POST",
+      body: JSON.stringify({
+        liveVideoEnabled: Boolean(settingsData.value.consultationSettings.liveVideoEnabled),
+        onlineChatWelcomeMessage: settingsData.value.consultationSettings.onlineChatWelcomeMessage ?? ""
+      })
+    });
+
+    settingsData.value = {
+      ...settingsData.value,
+      consultationSettings: normalizeConsultationSettings(result.settings || result.Settings)
+    };
+    setFeedback("接诊设置已保存");
+  } finally {
+    savingConsultationSettings.value = false;
+  }
+}
+
+async function savePaymentSettings() {
+  savingPaymentSettings.value = true;
+  try {
+    const result = await api("/api/admin/payment-settings", {
+      method: "POST",
+      body: JSON.stringify(settingsData.value.paymentSettings)
+    });
+    settingsData.value = {
+      ...settingsData.value,
+      paymentSettings: normalizePaymentSettings(result.settings || result.Settings)
+    };
+    setFeedback("支付设置已保存");
+  } finally {
+    savingPaymentSettings.value = false;
+  }
+}
+
+function updatePaymentSettings(patch) {
+  settingsData.value = {
+    ...settingsData.value,
+    paymentSettings: {
+      ...settingsData.value.paymentSettings,
+      ...patch
+    }
+  };
+}
+
+function updateTreatmentCycleSettings(patch) {
+  settingsData.value = {
+    ...settingsData.value,
+    treatmentCycleSettings: {
+      ...settingsData.value.treatmentCycleSettings,
+      ...patch
+    }
+  };
+}
+
+function updateTreatmentCycleOption(index, patch) {
+  settingsData.value = {
+    ...settingsData.value,
+    treatmentCycleSettings: {
+      ...settingsData.value.treatmentCycleSettings,
+      options: settingsData.value.treatmentCycleSettings.options.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, ...patch } : item
+      )
+    }
+  };
+}
+
+function addTreatmentCycleOption() {
+  const nextSortOrder = Math.max(0, ...settingsData.value.treatmentCycleSettings.options.map((item) => Number(item.sortOrder || 0))) + 1;
+  settingsData.value = {
+    ...settingsData.value,
+    treatmentCycleSettings: {
+      ...settingsData.value.treatmentCycleSettings,
+      options: [
+        ...settingsData.value.treatmentCycleSettings.options,
+        {
+          id: "",
+          days: 20,
+          label: "新增调理周期",
+          sortOrder: nextSortOrder,
+          active: true
+        }
+      ]
+    }
+  };
+}
+
+function removeTreatmentCycleOption(index) {
+  const options = settingsData.value.treatmentCycleSettings.options.filter((_, itemIndex) => itemIndex !== index);
+  const activeOptions = options.filter((item) => item.active !== false);
+  const defaultDays = activeOptions.some((item) => Number(item.days) === Number(settingsData.value.treatmentCycleSettings.defaultDays))
+    ? settingsData.value.treatmentCycleSettings.defaultDays
+    : Number(activeOptions[0]?.days || options[0]?.days || 20);
+  settingsData.value = {
+    ...settingsData.value,
+    treatmentCycleSettings: {
+      ...settingsData.value.treatmentCycleSettings,
+      defaultDays,
+      options
+    }
+  };
+}
+
+async function saveTreatmentCycleSettings() {
+  savingTreatmentCycleSettings.value = true;
+  try {
+    const result = await api("/api/admin/treatment-cycle-settings", {
+      method: "POST",
+      body: JSON.stringify({
+        defaultDays: Number(settingsData.value.treatmentCycleSettings.defaultDays || 20),
+        promptText: settingsData.value.treatmentCycleSettings.promptText,
+        options: settingsData.value.treatmentCycleSettings.options.map((item, index) => ({
+          id: item.id || null,
+          days: Number(item.days || 0),
+          label: item.label,
+          sortOrder: Number(item.sortOrder || index + 1),
+          active: item.active !== false
+        }))
+      })
+    });
+    settingsData.value = {
+      ...settingsData.value,
+      treatmentCycleSettings: normalizeTreatmentCycleSettings(result.settings || result.Settings)
+    };
+    setFeedback("调理周期设置已保存");
+  } finally {
+    savingTreatmentCycleSettings.value = false;
+  }
+}
+
+function updateMallBulkDiscountOption(index, patch) {
+  settingsData.value = {
+    ...settingsData.value,
+    mallBulkDiscountSettings: {
+      ...settingsData.value.mallBulkDiscountSettings,
+      options: settingsData.value.mallBulkDiscountSettings.options.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, ...patch } : item
+      )
+    }
+  };
+}
+
+function addMallBulkDiscountOption() {
+  const options = settingsData.value.mallBulkDiscountSettings.options || [];
+  const nextSortOrder = Math.max(0, ...options.map((item) => Number(item.sortOrder || 0))) + 1;
+  settingsData.value = {
+    ...settingsData.value,
+    mallBulkDiscountSettings: {
+      ...settingsData.value.mallBulkDiscountSettings,
+      options: [
+        ...options,
+        {
+          id: "",
+          packageSize: nextSortOrder,
+          label: `${nextSortOrder}份装`,
+          discountRate: 100,
+          sortOrder: nextSortOrder,
+          active: true,
+          recommended: false
+        }
+      ]
+    }
+  };
+}
+
+function removeMallBulkDiscountOption(index) {
+  const options = settingsData.value.mallBulkDiscountSettings.options.filter((_, itemIndex) => itemIndex !== index);
+  settingsData.value = {
+    ...settingsData.value,
+    mallBulkDiscountSettings: {
+      ...settingsData.value.mallBulkDiscountSettings,
+      options
+    }
+  };
+}
+
+function setRecommendedMallBulkDiscount(index) {
+  settingsData.value = {
+    ...settingsData.value,
+    mallBulkDiscountSettings: {
+      ...settingsData.value.mallBulkDiscountSettings,
+      options: settingsData.value.mallBulkDiscountSettings.options.map((item, itemIndex) => ({
+        ...item,
+        recommended: itemIndex === index
+      }))
+    }
+  };
+}
+
+async function saveMallBulkDiscountSettings() {
+  savingMallBulkDiscountSettings.value = true;
+  try {
+    const result = await api("/api/admin/mall-bulk-discount-settings", {
+      method: "POST",
+      body: JSON.stringify({
+        options: settingsData.value.mallBulkDiscountSettings.options.map((item, index) => ({
+          id: item.id || null,
+          packageSize: Number(item.packageSize || 0),
+          label: item.label,
+          discountRate: Number(item.discountRate || 100),
+          sortOrder: Number(item.sortOrder || index + 1),
+          active: item.active !== false,
+          recommended: Boolean(item.recommended)
+        }))
+      })
+    });
+    settingsData.value = {
+      ...settingsData.value,
+      mallBulkDiscountSettings: normalizeMallBulkDiscountSettings(result.settings || result.Settings)
+    };
+    setFeedback("四季商城多购优惠已保存");
+  } finally {
+    savingMallBulkDiscountSettings.value = false;
+  }
+}
+
+function updateTeaAddonGiftSettings(patch) {
+  settingsData.value = {
+    ...settingsData.value,
+    teaAddonGiftSettings: {
+      ...settingsData.value.teaAddonGiftSettings,
+      ...patch
+    }
+  };
+}
+
+async function saveTeaAddonGiftSettings() {
+  savingTeaAddonGiftSettings.value = true;
+  try {
+    const result = await api("/api/admin/tea-addon-gift-settings", {
+      method: "POST",
+      body: JSON.stringify({
+        globalFreeEnabled: Boolean(settingsData.value.teaAddonGiftSettings.globalFreeEnabled)
+      })
+    });
+    settingsData.value = {
+      ...settingsData.value,
+      teaAddonGiftSettings: normalizeTeaAddonGiftSettings(result.settings || result.Settings)
+    };
+    setFeedback("茶饮定制附加产品赠送设置已保存");
+  } finally {
+    savingTeaAddonGiftSettings.value = false;
+  }
+}
+
+function updateConsultationSettings(patch) {
+  settingsData.value = {
+    ...settingsData.value,
+    consultationSettings: {
+      ...settingsData.value.consultationSettings,
+      ...patch
+    }
+  };
 }
 
 function addSearchKeyword() {
@@ -231,6 +726,329 @@ onMounted(refresh);
       </div>
 
       <div v-if="feedback" class="feedback">{{ feedback }}</div>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">四季商城</div>
+          <h3>多购优惠政策</h3>
+          <p>配置商品详情页的规格份数和叠加在会员价之后的多购折扣。</p>
+        </div>
+        <div class="panel-actions">
+          <button class="ghost" type="button" @click="addMallBulkDiscountOption">新增规格</button>
+          <button class="primary" type="button" :disabled="savingMallBulkDiscountSettings" @click="saveMallBulkDiscountSettings">
+            {{ savingMallBulkDiscountSettings ? "保存中..." : "保存多购优惠" }}
+          </button>
+        </div>
+      </div>
+
+      <div class="cycle-setting-list">
+        <article v-for="(item, index) in settingsData.mallBulkDiscountSettings.options" :key="`${item.id || 'new'}-${index}`" class="cycle-setting-row">
+          <label>
+            <span>份数</span>
+            <input
+              :value="item.packageSize"
+              type="number"
+              min="1"
+              max="999"
+              @input="updateMallBulkDiscountOption(index, { packageSize: Number($event.target.value || 0) })"
+            />
+          </label>
+          <label>
+            <span>展示名称</span>
+            <input
+              :value="item.label"
+              maxlength="30"
+              placeholder="例如：3份装"
+              @input="updateMallBulkDiscountOption(index, { label: $event.target.value })"
+            />
+          </label>
+          <label>
+            <span>折扣率</span>
+            <input
+              :value="item.discountRate"
+              type="number"
+              min="1"
+              max="100"
+              step="0.1"
+              @input="updateMallBulkDiscountOption(index, { discountRate: Number($event.target.value || 100) })"
+            />
+          </label>
+          <label>
+            <span>排序</span>
+            <input
+              :value="item.sortOrder"
+              type="number"
+              min="1"
+              @input="updateMallBulkDiscountOption(index, { sortOrder: Number($event.target.value || 1) })"
+            />
+          </label>
+          <label class="keyword-toggle">
+            <span>推荐</span>
+            <input
+              type="radio"
+              name="recommendedMallBulk"
+              :checked="item.recommended === true"
+              @change="setRecommendedMallBulkDiscount(index)"
+            />
+          </label>
+          <label class="keyword-toggle">
+            <span>启用</span>
+            <input
+              type="checkbox"
+              :checked="item.active !== false"
+              @change="updateMallBulkDiscountOption(index, { active: $event.target.checked })"
+            />
+          </label>
+          <button class="ghost danger" type="button" @click="removeMallBulkDiscountOption(index)">删除</button>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">茶饮定制</div>
+          <h3>附加产品赠送</h3>
+          <p>控制茶饮定制详情页中，附加症状命中的药膳茶饮附品是否作为免费赠送计价。</p>
+        </div>
+        <div class="panel-actions">
+          <button class="primary" type="button" :disabled="savingTeaAddonGiftSettings" @click="saveTeaAddonGiftSettings">
+            {{ savingTeaAddonGiftSettings ? "保存中..." : "保存赠送设置" }}
+          </button>
+        </div>
+      </div>
+
+      <label class="setting-toggle-row">
+        <div>
+          <strong>全局启用免费赠送</strong>
+          <span>开启后，所有药膳茶饮附加产品均按赠送 ¥0.00 计入订单；关闭时只对单品开启“附品免费”的产品生效。</span>
+        </div>
+        <input
+          type="checkbox"
+          :checked="settingsData.teaAddonGiftSettings.globalFreeEnabled"
+          @change="updateTeaAddonGiftSettings({ globalFreeEnabled: $event.target.checked })"
+        />
+      </label>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">会员端首页</div>
+          <h3>首页品牌与背景</h3>
+          <p>设置会员端首页顶部 Logo、品牌名、品牌描述和背景图。</p>
+        </div>
+        <div class="panel-actions">
+          <label class="ghost upload-button">
+            {{ uploadingHomeLogo ? "上传中..." : "上传 Logo" }}
+            <input type="file" accept="image/*" :disabled="uploadingHomeLogo" @change="handleHomeLogoSelected" />
+          </label>
+          <label class="ghost upload-button">
+            {{ uploadingHomeBackground ? "上传中..." : "上传背景图" }}
+            <input type="file" accept="image/*" :disabled="uploadingHomeBackground" @change="handleHomeBackgroundSelected" />
+          </label>
+          <button class="primary" type="button" :disabled="savingMemberHomeSettings" @click="saveMemberHomeSettings">
+            {{ savingMemberHomeSettings ? "保存中..." : "保存首页设置" }}
+          </button>
+        </div>
+      </div>
+
+      <div class="home-setting-grid">
+        <label>
+          <span>品牌名</span>
+          <input
+            :value="settingsData.memberHomeSettings.brandName"
+            maxlength="30"
+            placeholder="例如：一方食养馆"
+            @input="updateMemberHomeSettings({ brandName: $event.target.value })"
+          />
+        </label>
+        <label>
+          <span>品牌描述</span>
+          <input
+            :value="settingsData.memberHomeSettings.brandDescription"
+            maxlength="60"
+            placeholder="例如：一人一方 · 药膳食养会员制"
+            @input="updateMemberHomeSettings({ brandDescription: $event.target.value })"
+          />
+        </label>
+        <label class="wide-setting">
+          <span>Logo 地址</span>
+          <input
+            :value="settingsData.memberHomeSettings.brandLogoImageUrl"
+            maxlength="500"
+            placeholder="可为空，留空使用默认叶子 Logo"
+            @input="updateMemberHomeSettings({ brandLogoImageUrl: $event.target.value })"
+          />
+        </label>
+        <label class="wide-setting">
+          <span>背景图地址</span>
+          <input
+            :value="settingsData.memberHomeSettings.backgroundImageUrl"
+            maxlength="500"
+            placeholder="/assets/member-home-bg.svg 或 https://..."
+            @input="updateMemberHomeSettings({ backgroundImageUrl: $event.target.value })"
+          />
+        </label>
+        <div class="home-background-preview">
+          <div class="home-brand-preview">
+            <img v-if="settingsData.memberHomeSettings.brandLogoImageUrl" :src="settingsData.memberHomeSettings.brandLogoImageUrl" alt="首页 Logo 预览" />
+            <span v-else>默认 Logo</span>
+            <strong>{{ settingsData.memberHomeSettings.brandName || "一方食养馆" }}</strong>
+            <em>{{ settingsData.memberHomeSettings.brandDescription || "一人一方 · 药膳食养会员制" }}</em>
+          </div>
+          <img
+            v-if="settingsData.memberHomeSettings.backgroundImageUrl"
+            :src="settingsData.memberHomeSettings.backgroundImageUrl"
+            alt="会员端首页背景预览"
+          />
+          <span v-else>未设置背景图</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">接诊设置</div>
+          <h3>视频接诊</h3>
+        </div>
+        <div class="panel-actions">
+          <button class="primary" type="button" :disabled="savingConsultationSettings" @click="saveConsultationSettings">
+            {{ savingConsultationSettings ? "保存中..." : "保存接诊设置" }}
+          </button>
+        </div>
+      </div>
+
+      <label class="setting-toggle-row">
+        <div>
+          <strong>启用视频接诊</strong>
+          <span>关闭后会员不能新发起视频接诊，已有排队或接诊中的视频会话仍可继续处理。</span>
+        </div>
+        <input
+          type="checkbox"
+          :checked="settingsData.consultationSettings.liveVideoEnabled"
+          @change="updateConsultationSettings({ liveVideoEnabled: $event.target.checked })"
+        />
+      </label>
+
+      <label class="wide-setting consultation-welcome-setting">
+        <span>在线客服自动欢迎语</span>
+        <textarea
+          :value="settingsData.consultationSettings.onlineChatWelcomeMessage"
+          rows="4"
+          maxlength="500"
+          placeholder="留空后，新在线客服会话不自动发送欢迎语。"
+          @input="updateConsultationSettings({ onlineChatWelcomeMessage: $event.target.value })"
+        ></textarea>
+        <small>用户进入在线客服并创建或恢复会话时，每个会话最多自动发送一次。</small>
+      </label>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">支付设置</div>
+          <h3>余额支付</h3>
+        </div>
+        <div class="panel-actions">
+          <button class="primary" type="button" :disabled="savingPaymentSettings" @click="savePaymentSettings">
+            {{ savingPaymentSettings ? "保存中..." : "保存支付设置" }}
+          </button>
+        </div>
+      </div>
+
+      <label class="setting-toggle-row">
+        <div>
+          <strong>启用余额支付</strong>
+          <span>关闭后会员端支付页不展示余额支付选项，也不展示余额不足组合支付提示。</span>
+        </div>
+        <input
+          type="checkbox"
+          :checked="settingsData.paymentSettings.walletPaymentEnabled"
+          @change="updatePaymentSettings({ walletPaymentEnabled: $event.target.checked })"
+        />
+      </label>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">会员端茶饮方案</div>
+          <h3>调理周期设置</h3>
+          <p>配置搜索详情页展示的调理天数、说明和客服提示语。</p>
+        </div>
+        <div class="panel-actions">
+          <button class="ghost" type="button" @click="addTreatmentCycleOption">新增周期</button>
+          <button class="primary" type="button" :disabled="savingTreatmentCycleSettings" @click="saveTreatmentCycleSettings">
+            {{ savingTreatmentCycleSettings ? "保存中..." : "保存周期设置" }}
+          </button>
+        </div>
+      </div>
+
+      <div class="cycle-setting-list">
+        <article v-for="(item, index) in settingsData.treatmentCycleSettings.options" :key="`${item.id || 'new'}-${index}`" class="cycle-setting-row">
+          <label>
+            <span>天数</span>
+            <input
+              :value="item.days"
+              type="number"
+              min="1"
+              max="365"
+              @input="updateTreatmentCycleOption(index, { days: Number($event.target.value || 0) })"
+            />
+          </label>
+          <label>
+            <span>周期说明</span>
+            <input
+              :value="item.label"
+              maxlength="50"
+              placeholder="例如：精准调理周期"
+              @input="updateTreatmentCycleOption(index, { label: $event.target.value })"
+            />
+          </label>
+          <label>
+            <span>排序</span>
+            <input
+              :value="item.sortOrder"
+              type="number"
+              min="1"
+              @input="updateTreatmentCycleOption(index, { sortOrder: Number($event.target.value || 1) })"
+            />
+          </label>
+          <label class="keyword-toggle">
+            <span>默认</span>
+            <input
+              type="radio"
+              name="defaultTreatmentCycle"
+              :checked="Number(settingsData.treatmentCycleSettings.defaultDays) === Number(item.days)"
+              @change="updateTreatmentCycleSettings({ defaultDays: Number(item.days || 0) })"
+            />
+          </label>
+          <label class="keyword-toggle">
+            <span>启用</span>
+            <input
+              type="checkbox"
+              :checked="item.active !== false"
+              @change="updateTreatmentCycleOption(index, { active: $event.target.checked })"
+            />
+          </label>
+          <button class="ghost danger" type="button" @click="removeTreatmentCycleOption(index)">删除</button>
+        </article>
+      </div>
+
+      <label class="wide-setting treatment-prompt-setting">
+        <span>提示语</span>
+        <textarea
+          :value="settingsData.treatmentCycleSettings.promptText"
+          maxlength="200"
+          rows="3"
+          placeholder="客服将根据您的情况给您联系，调整调理周期。"
+          @input="updateTreatmentCycleSettings({ promptText: $event.target.value })"
+        ></textarea>
+      </label>
     </section>
 
     <section class="panel-card">
@@ -387,7 +1205,8 @@ onMounted(refresh);
 .panel-head,
 .level-head,
 .discount-row,
-.keyword-row {
+.keyword-row,
+.cycle-setting-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -492,7 +1311,8 @@ input {
   font-size: 15px;
 }
 
-.keyword-row {
+.keyword-row,
+.cycle-setting-row {
   align-items: center;
   padding: 14px 16px;
   border-radius: 20px;
@@ -502,19 +1322,205 @@ input {
     #f8fafc;
 }
 
-.keyword-row label {
+.keyword-row label,
+.cycle-setting-row label,
+.treatment-prompt-setting,
+.consultation-welcome-setting {
   display: grid;
   gap: 8px;
   color: #64748b;
   font-weight: 800;
 }
 
-.keyword-row label:first-child {
+.keyword-row label:first-child,
+.cycle-setting-row label:nth-child(2) {
   flex: 1;
 }
 
-.keyword-row label:first-child input {
+.keyword-row label:first-child input,
+.cycle-setting-row label:nth-child(2) input {
   width: 100%;
+}
+
+.cycle-setting-list {
+  display: grid;
+  gap: 12px;
+}
+
+.cycle-setting-row label:first-child input,
+.cycle-setting-row label:nth-child(3) input {
+  width: 86px;
+}
+
+.cycle-setting-row .keyword-toggle input {
+  width: auto;
+}
+
+.treatment-prompt-setting,
+.consultation-welcome-setting {
+  margin-top: 16px;
+}
+
+.treatment-prompt-setting textarea,
+.consultation-welcome-setting textarea {
+  width: 100%;
+  border: 1px solid #dbe2ea;
+  border-radius: 16px;
+  padding: 12px 14px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 15px;
+  resize: vertical;
+  font: inherit;
+}
+
+.consultation-welcome-setting small {
+  color: #94a3b8;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.home-setting-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.home-setting-grid label {
+  display: grid;
+  gap: 10px;
+  color: #64748b;
+  font-weight: 800;
+}
+
+.home-setting-grid input {
+  width: 100%;
+}
+
+.wide-setting,
+.home-background-preview {
+  grid-column: 1 / -1;
+}
+
+.home-background-preview {
+  min-height: 160px;
+  padding: 14px;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid #f0d2b4;
+  background:
+    radial-gradient(circle at 78% 12%, rgba(247, 181, 82, 0.26), transparent 28%),
+    linear-gradient(135deg, #fffaf2, #f8e7d4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  align-items: center;
+  gap: 14px;
+  color: #9a603a;
+  font-weight: 900;
+}
+
+.home-background-preview > img {
+  width: 100%;
+  height: 132px;
+  object-fit: cover;
+  border-radius: 16px;
+}
+
+.home-brand-preview {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.home-brand-preview img,
+.home-brand-preview > span {
+  grid-row: span 2;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+
+.home-brand-preview img {
+  object-fit: contain;
+}
+
+.home-brand-preview > span {
+  display: grid;
+  place-items: center;
+  background: #fff2df;
+  color: #a45a20;
+  font-size: 12px;
+}
+
+.home-brand-preview strong,
+.home-brand-preview em {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-brand-preview strong {
+  color: #6a3219;
+  font-size: 22px;
+}
+
+.home-brand-preview em {
+  color: #9a7357;
+  font-size: 13px;
+  font-style: normal;
+}
+
+.upload-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.upload-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.setting-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px;
+  border-radius: 20px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.setting-toggle-row div {
+  display: grid;
+  gap: 6px;
+}
+
+.setting-toggle-row strong {
+  color: #0f172a;
+  font-size: 18px;
+}
+
+.setting-toggle-row span {
+  color: #64748b;
+  line-height: 1.6;
+}
+
+.setting-toggle-row input {
+  width: 46px;
+  height: 26px;
+  flex: 0 0 auto;
+  accent-color: #0f766e;
 }
 
 .keyword-toggle {
@@ -556,6 +1562,14 @@ input {
   .discount-row {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .home-setting-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .home-background-preview {
+    grid-template-columns: 1fr;
   }
 }
 </style>

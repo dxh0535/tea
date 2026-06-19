@@ -5,41 +5,18 @@ using TeaHealth.Api.Models;
 
 namespace TeaHealth.Api.Services;
 
-public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment environment, ILogger<StateStore> logger)
+public sealed class StateStore(IConfiguration configuration, ILogger<StateStore> logger)
 {
-    private const string AppKey = "tea-platform";
-
+    private const string DefaultOnlineChatWelcomeMessage = "您好，我是在线食养顾问，已经收到您的咨询。您可以先描述症状、调理需求，或发送舌象图片/视频，我们会尽快为您服务。";
     private readonly string _connectionString =
         configuration["Database:SqlServer:ConnectionString"]
         ?? configuration.GetConnectionString("TeaHealth")
         ?? throw new InvalidOperationException("Missing TeaHealth connection string.");
     private readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
-    private readonly string _schemaScriptPath = ResolveSchemaScriptPath(environment.ContentRootPath);
     private readonly SemaphoreSlim _schemaGate = new(1, 1);
     private readonly object _cacheLock = new();
     private PlatformState? _cachedState;
     private bool _schemaReady;
-
-    private static string ResolveSchemaScriptPath(string contentRootPath)
-    {
-        var candidates = new[]
-        {
-            Path.GetFullPath(Path.Combine(contentRootPath, "..", "..", "database", "sqlserver", "001_create_platform_tables.sql")),
-            Path.GetFullPath(Path.Combine(contentRootPath, "..", "..", "..", "..", "database", "sqlserver", "001_create_platform_tables.sql")),
-            Path.GetFullPath(Path.Combine(contentRootPath, "..", "..", "..", "..", "..", "database", "sqlserver", "001_create_platform_tables.sql")),
-            Path.GetFullPath(Path.Combine(contentRootPath, "database", "sqlserver", "001_create_platform_tables.sql"))
-        };
-
-        foreach (var candidate in candidates)
-        {
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return candidates[^1];
-    }
 
     public async Task<PlatformState> LoadAsync()
     {
@@ -60,22 +37,26 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         {
             logger.LogInformation("StateStore.LoadAsync loading normalized state.");
             var normalized = await LoadNormalizedStateAsync(connection);
+            var shouldPersistFoodMedicineMaterialDefaults = normalized.FoodMedicineMaterials.Count == 0;
             EnsureMembershipDefaults(normalized);
             EnsureSearchHotKeywordDefaults(normalized);
             EnsurePromotionSettlementConsistency(normalized);
+            EnsureMemberHomeSettingsDefaults(normalized);
+            EnsureConsultationSettingsDefaults(normalized);
+            EnsurePaymentSettingsDefaults(normalized);
+            EnsureTreatmentCycleSettingsDefaults(normalized);
+            EnsureMallBulkDiscountSettingsDefaults(normalized);
+            EnsureTeaAddonGiftSettingsDefaults(normalized);
+            EnsureFoodMedicineMaterialDefaults(normalized);
+            EnsureProductNumbers(normalized);
+            if (shouldPersistFoodMedicineMaterialDefaults)
+            {
+                await SaveAsync(normalized);
+                return normalized;
+            }
+
             SetCachedState(normalized);
             return normalized;
-        }
-
-        var state = await LoadAppStateAsync(connection);
-        if (state is not null)
-        {
-            logger.LogInformation("StateStore.LoadAsync loading AppState fallback.");
-            EnsureMembershipDefaults(state);
-            EnsureSearchHotKeywordDefaults(state);
-            EnsurePromotionSettlementConsistency(state);
-            SetCachedState(state);
-            return state;
         }
 
         logger.LogInformation("StateStore.LoadAsync no persisted state found. Seeding defaults.");
@@ -83,6 +64,14 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         EnsureMembershipDefaults(seed);
         EnsureSearchHotKeywordDefaults(seed);
         EnsurePromotionSettlementConsistency(seed);
+        EnsureMemberHomeSettingsDefaults(seed);
+        EnsureConsultationSettingsDefaults(seed);
+        EnsurePaymentSettingsDefaults(seed);
+        EnsureTreatmentCycleSettingsDefaults(seed);
+        EnsureMallBulkDiscountSettingsDefaults(seed);
+        EnsureTeaAddonGiftSettingsDefaults(seed);
+        EnsureFoodMedicineMaterialDefaults(seed);
+        EnsureProductNumbers(seed);
         await SaveAsync(seed);
         return seed;
     }
@@ -90,8 +79,14 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
     public async Task SaveAsync(PlatformState state)
     {
         await EnsureTablesAsync();
-
-        var json = JsonSerializer.Serialize(state, _jsonOptions);
+        EnsureMemberHomeSettingsDefaults(state);
+        EnsureConsultationSettingsDefaults(state);
+        EnsurePaymentSettingsDefaults(state);
+        EnsureTreatmentCycleSettingsDefaults(state);
+        EnsureMallBulkDiscountSettingsDefaults(state);
+        EnsureTeaAddonGiftSettingsDefaults(state);
+        EnsureFoodMedicineMaterialDefaults(state);
+        EnsureProductNumbers(state);
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -100,7 +95,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
 
         try
         {
-            await UpsertAppStateAsync(connection, transaction, json);
+            await PreserveCredentialFieldsAsync(connection, transaction, state);
             await SyncNormalizedTablesAsync(connection, transaction, state);
             await transaction.CommitAsync();
             SetCachedState(state);
@@ -860,6 +855,106 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         };
     }
 
+    public async Task<SessionChatMessage?> EnsureOnlineChatWelcomeMessageAsync(string sessionId, string? welcomeMessage, string senderId)
+    {
+        await EnsureTablesAsync();
+
+        var normalizedText = EnsureDbText(welcomeMessage, 500, "在线客服欢迎语");
+        if (string.IsNullOrWhiteSpace(normalizedText))
+        {
+            return null;
+        }
+
+        var normalizedSenderId = EnsureRequiredDbText(senderId, 50, "自动回复发送方编号");
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var dbTransaction = await connection.BeginTransactionAsync();
+        var transaction = (SqlTransaction)dbTransaction;
+
+        try
+        {
+            var session = await QuerySingleSessionAsync(connection, transaction, """
+                SELECT Id, SessionNo, MemberId, ConsultantId, ServiceMode, IntakeNotes, [Status], QueuedAt, LastMemberHeartbeatAt, AcceptedAt, EndedAt,
+                       WaitDurationSeconds, CallDurationSeconds, RecordingStatus, PlanId, PaymentId, FulfillmentId
+                FROM dbo.ConsultationSessions
+                WHERE Id = @SessionId
+                """, [Parameter("@SessionId", sessionId)]) ?? throw new KeyNotFoundException();
+
+            if (!string.Equals(session.ServiceMode, "online_chat", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("当前会话不是在线客服会话。");
+            }
+
+            await using (var existsCommand = connection.CreateCommand())
+            {
+                existsCommand.Transaction = transaction;
+                existsCommand.CommandText = """
+                    SELECT COUNT(1)
+                    FROM dbo.SessionChatMessages
+                    WHERE SessionId = @SessionId
+                      AND SenderRole = 'system'
+                      AND SenderId = @SenderId
+                    """;
+                existsCommand.Parameters.Add(Parameter("@SessionId", session.Id));
+                existsCommand.Parameters.Add(Parameter("@SenderId", normalizedSenderId));
+                if (Convert.ToInt32(await existsCommand.ExecuteScalarAsync()) > 0)
+                {
+                    await transaction.CommitAsync();
+                    return null;
+                }
+            }
+
+            var nextSeq = 1;
+            await using (var seqCommand = connection.CreateCommand())
+            {
+                seqCommand.Transaction = transaction;
+                seqCommand.CommandText = "SELECT ISNULL(MAX(Seq), 0) + 1 FROM dbo.SessionChatMessages WHERE SessionId = @SessionId";
+                seqCommand.Parameters.Add(Parameter("@SessionId", session.Id));
+                nextSeq = Convert.ToInt32(await seqCommand.ExecuteScalarAsync());
+            }
+
+            var message = new SessionChatMessage
+            {
+                Id = await GetNextEntityIdAsync(connection, transaction, "dbo.SessionChatMessages", "Id", "chat-"),
+                SessionId = session.Id,
+                Seq = nextSeq,
+                SenderRole = "system",
+                SenderId = normalizedSenderId,
+                MessageType = "text",
+                TextContent = normalizedText,
+                Status = "sent",
+                CreatedAt = DateTime.UtcNow
+            };
+
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.SessionChatMessages (Id, SessionId, Seq, SenderRole, SenderId, MessageType, TextContent, PlanId, PaymentId, [Status], CreatedAt, ReadAt)
+                VALUES (@Id, @SessionId, @Seq, @SenderRole, @SenderId, @MessageType, @TextContent, @PlanId, @PaymentId, @Status, @CreatedAt, @ReadAt)
+                """, [
+                Parameter("@Id", message.Id),
+                Parameter("@SessionId", message.SessionId),
+                Parameter("@Seq", message.Seq),
+                Parameter("@SenderRole", message.SenderRole),
+                Parameter("@SenderId", message.SenderId),
+                Parameter("@MessageType", message.MessageType),
+                Parameter("@TextContent", message.TextContent),
+                Parameter("@PlanId", message.PlanId),
+                Parameter("@PaymentId", message.PaymentId),
+                Parameter("@Status", message.Status),
+                Parameter("@CreatedAt", message.CreatedAt),
+                Parameter("@ReadAt", message.ReadAt)
+            ]);
+
+            await transaction.CommitAsync();
+            return message;
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
     public async Task<SessionChatMessage> AddSessionChatMessageAsync(string sessionId, ChatMessageCreateRequest request)
     {
         await EnsureTablesAsync();
@@ -1283,8 +1378,13 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             }
         }
 
-        if (!string.Equals(serviceMode, "live_video", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(status, "queued", StringComparison.OrdinalIgnoreCase))
+        var isLiveVideoHeartbeat = string.Equals(serviceMode, "live_video", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(status, "queued", StringComparison.OrdinalIgnoreCase);
+        var isOnlineChatHeartbeat = string.Equals(serviceMode, "online_chat", StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals(status, "queued", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(status, "active", StringComparison.OrdinalIgnoreCase));
+
+        if (!isLiveVideoHeartbeat && !isOnlineChatHeartbeat)
         {
             return false;
         }
@@ -1305,7 +1405,65 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         updateCommand.Parameters.Add(Parameter("@SessionId", sessionId));
 
         var affected = await updateCommand.ExecuteNonQueryAsync();
+        if (affected > 0)
+        {
+            InvalidateCache();
+        }
         return affected > 0;
+    }
+
+    public async Task<ConsultationSession?> MarkOnlineChatOfflineAsync(string sessionId, string memberId)
+    {
+        await EnsureTablesAsync();
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var dbTransaction = await connection.BeginTransactionAsync();
+        var transaction = (SqlTransaction)dbTransaction;
+
+        try
+        {
+            var session = await QuerySingleSessionAsync(connection, transaction, """
+                SELECT Id, SessionNo, MemberId, ConsultantId, ServiceMode, IntakeNotes, [Status], QueuedAt, LastMemberHeartbeatAt, AcceptedAt, EndedAt,
+                       WaitDurationSeconds, CallDurationSeconds, RecordingStatus, PlanId, PaymentId, FulfillmentId
+                FROM dbo.ConsultationSessions
+                WHERE Id = @SessionId
+                """, [Parameter("@SessionId", sessionId)]);
+
+            if (session is null ||
+                !string.Equals(session.MemberId, memberId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(session.ServiceMode, "online_chat", StringComparison.OrdinalIgnoreCase) ||
+                session.Status is not ("queued" or "active"))
+            {
+                await transaction.CommitAsync();
+                return null;
+            }
+
+            session.LastMemberHeartbeatAt = null;
+
+            await ExecuteAsync(connection, transaction, """
+                UPDATE dbo.ConsultationSessions
+                SET LastMemberHeartbeatAt = NULL
+                WHERE Id = @SessionId
+                """, [
+                Parameter("@SessionId", session.Id)
+            ]);
+
+            await InsertActionLogAsync(connection, transaction, "session.online_chat.offline", new Dictionary<string, string>
+            {
+                ["sessionId"] = session.Id,
+                ["memberId"] = memberId
+            });
+
+            await transaction.CommitAsync();
+            InvalidateCache();
+            return session;
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
     }
 
     public async Task<List<ExpiredQueuedSessionInfo>> ExpireStaleQueuedSessionsAsync(int heartbeatTimeoutSeconds)
@@ -1331,11 +1489,19 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             {
                 selectCommand.Transaction = transaction;
                 selectCommand.CommandText = """
-                    SELECT Id, MemberId
+                    SELECT Id, MemberId, ServiceMode
                     FROM dbo.ConsultationSessions
-                    WHERE ServiceMode = 'live_video'
-                      AND [Status] = 'queued'
-                      AND ISNULL(LastMemberHeartbeatAt, QueuedAt) < @ExpireBefore
+                    WHERE (
+                        ServiceMode = 'live_video'
+                        AND [Status] = 'queued'
+                        AND ISNULL(LastMemberHeartbeatAt, QueuedAt) < @ExpireBefore
+                    )
+                    OR (
+                        ServiceMode = 'online_chat'
+                        AND [Status] IN ('queued', 'active')
+                        AND LastMemberHeartbeatAt IS NOT NULL
+                        AND LastMemberHeartbeatAt < @ExpireBefore
+                    )
                     """;
                 selectCommand.Parameters.Add(Parameter("@ExpireBefore", expireBefore));
 
@@ -1345,7 +1511,8 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     staleSessions.Add(new ExpiredQueuedSessionInfo
                     {
                         SessionId = reader.GetString(0),
-                        MemberId = reader.GetString(1)
+                        MemberId = reader.GetString(1),
+                        ServiceMode = reader.GetString(2)
                     });
                 }
             }
@@ -1358,6 +1525,24 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
 
             foreach (var staleSession in staleSessions)
             {
+                if (string.Equals(staleSession.ServiceMode, "online_chat", StringComparison.OrdinalIgnoreCase))
+                {
+                    await ExecuteAsync(connection, transaction, """
+                        UPDATE dbo.ConsultationSessions
+                        SET LastMemberHeartbeatAt = NULL
+                        WHERE Id = @SessionId
+                        """, [
+                        Parameter("@SessionId", staleSession.SessionId)
+                    ]);
+
+                    await InsertActionLogAsync(connection, transaction, "session.online_chat.presence_expire", new Dictionary<string, string>
+                    {
+                        ["sessionId"] = staleSession.SessionId,
+                        ["memberId"] = staleSession.MemberId
+                    });
+                    continue;
+                }
+
                 await ExecuteAsync(connection, transaction, """
                     UPDATE dbo.ConsultationSessions
                     SET [Status] = 'completed',
@@ -1630,6 +1815,11 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 });
             }
 
+            foreach (var item in items)
+            {
+                NormalizePlanItemPricing(item);
+            }
+
             var existingPlan = await QuerySinglePlanAsync(connection, transaction, """
                 SELECT Id, SessionId, DailyPrice, Days, TotalPrice, Precautions, PaymentDeadline, CreatedAt, UpdatedAt
                 FROM dbo.TherapyPlans
@@ -1701,10 +1891,12 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 {
                     await ExecuteAsync(connection, transaction, """
                         INSERT INTO dbo.PlanItems (
-                        PlanId, ProductId, ProductName, Sku, [Line], ProductRole, OriginalUnitPrice, UnitPrice, DiscountRate, Quantity, Days, DiscountAmount, Subtotal
+                            PlanId, ProductId, ProductName, Sku, [Line], ProductRole, OriginalUnitPrice, UnitPrice, DiscountRate,
+                            PackageSize, PackageCount, BulkDiscountRate, Quantity, Days, DiscountAmount, Subtotal
                         )
                         VALUES (
-                        @PlanId, @ProductId, @ProductName, @Sku, @Line, @ProductRole, @OriginalUnitPrice, @UnitPrice, @DiscountRate, @Quantity, @Days, @DiscountAmount, @Subtotal
+                            @PlanId, @ProductId, @ProductName, @Sku, @Line, @ProductRole, @OriginalUnitPrice, @UnitPrice, @DiscountRate,
+                            @PackageSize, @PackageCount, @BulkDiscountRate, @Quantity, @Days, @DiscountAmount, @Subtotal
                         )
                         """, [
                         Parameter("@PlanId", plan.Id),
@@ -1716,6 +1908,9 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                         Parameter("@OriginalUnitPrice", item.OriginalUnitPrice),
                         Parameter("@UnitPrice", item.UnitPrice),
                         Parameter("@DiscountRate", item.DiscountRate),
+                        Parameter("@PackageSize", item.PackageSize <= 0 ? 1 : item.PackageSize),
+                        Parameter("@PackageCount", item.PackageCount <= 0 ? item.Quantity : item.PackageCount),
+                        Parameter("@BulkDiscountRate", item.BulkDiscountRate <= 0 ? 100m : item.BulkDiscountRate),
                         Parameter("@Quantity", item.Quantity),
                         Parameter("@Days", item.Days),
                         Parameter("@DiscountAmount", item.DiscountAmount),
@@ -2605,33 +2800,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             await using var connection = new SqlConnection(_connectionString);
             await connection.OpenAsync();
 
-            await using (var command = connection.CreateCommand())
-            {
-                command.CommandText = """
-                    IF OBJECT_ID('dbo.AppState', 'U') IS NULL
-                    BEGIN
-                        CREATE TABLE dbo.AppState (
-                            AppKey NVARCHAR(100) NOT NULL PRIMARY KEY,
-                            JsonContent NVARCHAR(MAX) NOT NULL,
-                            UpdatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
-                        )
-                    END
-                    """;
-                await command.ExecuteNonQueryAsync();
-            }
-
-            if (File.Exists(_schemaScriptPath))
-            {
-                var script = await File.ReadAllTextAsync(_schemaScriptPath);
-                var batches = System.Text.RegularExpressions.Regex.Split(script, @"(?im)^\s*GO\s*$");
-                foreach (var batch in batches)
-                {
-                    if (string.IsNullOrWhiteSpace(batch)) continue;
-                    await using var batchCommand = connection.CreateCommand();
-                    batchCommand.CommandText = batch;
-                    await batchCommand.ExecuteNonQueryAsync();
-                }
-            }
+            await ValidateRequiredSchemaAsync(connection);
 
             _schemaReady = true;
         }
@@ -2641,23 +2810,283 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         }
     }
 
-    private static async Task UpsertAppStateAsync(SqlConnection connection, SqlTransaction transaction, string json)
+    private static async Task ValidateRequiredSchemaAsync(SqlConnection connection)
+    {
+        var issues = new List<string>();
+
+        foreach (var table in new[]
+                 {
+                     "Members",
+                     "Consultants",
+                     "AdminUsers",
+                     "HomeCategorySections",
+                     "SyndromeCategories",
+                     "SyndromeChildCategories",
+                     "Products",
+                     "ProductFoodMedicineIngredients",
+                     "ProductMedia",
+                     "CustomerFeedbacks",
+                     "CustomerFeedbackMedia",
+                     "ConsultationSessions",
+                     "DiagnosisRecords",
+                     "TherapyPlans",
+                     "PaymentOrders",
+                     "FulfillmentOrders",
+                     "MemberHomeSettings",
+                     "ConsultationSettings",
+                     "PaymentSettings",
+                     "TreatmentCycleSettings",
+                     "TreatmentCycleOptions",
+                     "MallBulkDiscountSettings",
+                     "MallBulkDiscountOptions",
+                     "TeaAddonGiftSettings",
+                     "TeaTreatmentSolutions",
+                     "FoodMedicineMaterials",
+                     "FoodMedicineMaterialTags",
+                     "SearchHotKeywords",
+                     "RegionProvinces",
+                     "RegionCities",
+                     "RegionDistricts"
+                 })
+        {
+            if (!await TableExistsAsync(connection, "dbo", table))
+            {
+                issues.Add($"缺少数据表 dbo.{table}");
+            }
+        }
+
+        foreach (var (table, column) in new[]
+                 {
+                     ("Products", "ProductNumber"),
+                     ("HomeCategorySections", "Id"),
+                     ("HomeCategorySections", "Code"),
+                     ("HomeCategorySections", "Title"),
+                     ("HomeCategorySections", "Subtitle"),
+                     ("HomeCategorySections", "MoreLabel"),
+                     ("HomeCategorySections", "RouteType"),
+                     ("HomeCategorySections", "SortOrder"),
+                     ("HomeCategorySections", "Active"),
+                     ("SyndromeCategories", "HomeSectionId"),
+                     ("Products", "TeaAddonGiftEnabled"),
+                     ("CustomerFeedbacks", "StartTreatmentAt"),
+                     ("SyndromeChildCategories", "LogoImageUrl"),
+                     ("SyndromeChildCategories", "TongueImageIsUniqueDiagnosis"),
+                     ("CommonSymptoms", "IsUniqueDiagnosis"),
+                     ("CustomerFeedbackMedia", "Id"),
+                     ("CustomerFeedbackMedia", "FeedbackId"),
+                     ("CustomerFeedbackMedia", "MediaType"),
+                     ("CustomerFeedbackMedia", "MediaStage"),
+                     ("CustomerFeedbackMedia", "StorageUrl"),
+                     ("CustomerFeedbackMedia", "SortOrder"),
+                     ("CustomerFeedbackMedia", "CreatedAt"),
+                     ("MemberHomeSettings", "Id"),
+                     ("MemberHomeSettings", "BackgroundImageUrl"),
+                     ("MemberHomeSettings", "BrandLogoImageUrl"),
+                     ("MemberHomeSettings", "BrandName"),
+                     ("MemberHomeSettings", "BrandDescription"),
+                     ("MemberHomeSettings", "UpdatedAt"),
+                     ("ConsultationSettings", "Id"),
+                     ("ConsultationSettings", "LiveVideoEnabled"),
+                     ("ConsultationSettings", "OnlineChatWelcomeMessage"),
+                     ("ConsultationSettings", "UpdatedAt"),
+                     ("PaymentSettings", "Id"),
+                     ("PaymentSettings", "WalletPaymentEnabled"),
+                     ("PaymentSettings", "UpdatedAt"),
+                     ("TreatmentCycleSettings", "Id"),
+                     ("TreatmentCycleSettings", "DefaultDays"),
+                     ("TreatmentCycleSettings", "PromptText"),
+                     ("TreatmentCycleSettings", "UpdatedAt"),
+                     ("TreatmentCycleOptions", "Id"),
+                     ("TreatmentCycleOptions", "Days"),
+                     ("TreatmentCycleOptions", "Label"),
+                     ("TreatmentCycleOptions", "SortOrder"),
+                     ("TreatmentCycleOptions", "Active"),
+                     ("TreatmentCycleOptions", "UpdatedAt"),
+                     ("MallBulkDiscountSettings", "Id"),
+                     ("MallBulkDiscountSettings", "UpdatedAt"),
+                     ("MallBulkDiscountOptions", "Id"),
+                     ("MallBulkDiscountOptions", "PackageSize"),
+                     ("MallBulkDiscountOptions", "Label"),
+                     ("MallBulkDiscountOptions", "DiscountRate"),
+                     ("MallBulkDiscountOptions", "SortOrder"),
+                     ("MallBulkDiscountOptions", "Active"),
+                     ("MallBulkDiscountOptions", "Recommended"),
+                     ("MallBulkDiscountOptions", "UpdatedAt"),
+                     ("TeaAddonGiftSettings", "Id"),
+                     ("TeaAddonGiftSettings", "GlobalFreeEnabled"),
+                     ("TeaAddonGiftSettings", "UpdatedAt"),
+                     ("TeaTreatmentSolutions", "Id"),
+                     ("TeaTreatmentSolutions", "SecondaryCategoryId"),
+                     ("TeaTreatmentSolutions", "ProductId"),
+                     ("TeaTreatmentSolutions", "ImageUrl"),
+                     ("TeaTreatmentSolutions", "Name"),
+                     ("TeaTreatmentSolutions", "Description"),
+                     ("TeaTreatmentSolutions", "Days"),
+                     ("TeaTreatmentSolutions", "Price"),
+                     ("TeaTreatmentSolutions", "Tags"),
+                     ("TeaTreatmentSolutions", "SortOrder"),
+                     ("TeaTreatmentSolutions", "Active"),
+                     ("TeaTreatmentSolutions", "CreatedAt"),
+                     ("TeaTreatmentSolutions", "UpdatedAt"),
+                     ("PlanItems", "PackageSize"),
+                     ("PlanItems", "PackageCount"),
+                     ("PlanItems", "BulkDiscountRate"),
+                     ("FoodMedicineMaterials", "Id"),
+                     ("FoodMedicineMaterials", "Name"),
+                     ("FoodMedicineMaterials", "AliasNames"),
+                     ("FoodMedicineMaterials", "OfficialSourceBatch"),
+                     ("FoodMedicineMaterials", "Category"),
+                     ("FoodMedicineMaterials", "ImageUrl"),
+                     ("FoodMedicineMaterials", "NatureFlavor"),
+                     ("FoodMedicineMaterials", "TraditionalDirection"),
+                     ("FoodMedicineMaterials", "PlainEffectSummary"),
+                     ("FoodMedicineMaterials", "SuitableFor"),
+                     ("FoodMedicineMaterials", "UsageSuggestion"),
+                     ("FoodMedicineMaterials", "Cautions"),
+                     ("FoodMedicineMaterials", "NotForMedicalClaim"),
+                     ("FoodMedicineMaterials", "SortOrder"),
+                     ("FoodMedicineMaterials", "Active"),
+                     ("FoodMedicineMaterials", "UpdatedAt"),
+                     ("FoodMedicineMaterialTags", "MaterialId"),
+                     ("FoodMedicineMaterialTags", "Tag"),
+                     ("ProductFoodMedicineIngredients", "Id"),
+                     ("ProductFoodMedicineIngredients", "ProductId"),
+                     ("ProductFoodMedicineIngredients", "MaterialId"),
+                     ("ProductFoodMedicineIngredients", "AmountGrams"),
+                     ("ProductFoodMedicineIngredients", "SortOrder"),
+                     ("ProductFoodMedicineIngredients", "CreatedAt"),
+                     ("ProductFoodMedicineIngredients", "UpdatedAt")
+                 })
+        {
+            if (!await ColumnExistsAsync(connection, "dbo", table, column))
+            {
+                issues.Add($"缺少字段 dbo.{table}.{column}");
+            }
+        }
+
+        if (await TableExistsAsync(connection, "dbo", "AppState"))
+        {
+            issues.Add("dbo.AppState 仍然存在，应通过迁移脚本删除");
+        }
+
+        if (await ColumnExistsAsync(connection, "dbo", "CustomerFeedbacks", "CoverImageUrl"))
+        {
+            issues.Add("dbo.CustomerFeedbacks.CoverImageUrl 仍然存在，应通过迁移脚本删除");
+        }
+
+        if (await ColumnExistsAsync(connection, "dbo", "CustomerFeedbacks", "VideoUrl"))
+        {
+            issues.Add("dbo.CustomerFeedbacks.VideoUrl 仍然存在，应通过迁移脚本删除");
+        }
+
+        if (await ColumnExistsAsync(connection, "dbo", "Products", "ProductNumber") &&
+            await ColumnIsNullableAsync(connection, "dbo", "Products", "ProductNumber"))
+        {
+            issues.Add("dbo.Products.ProductNumber 仍允许 NULL，应通过迁移脚本改为 NOT NULL");
+        }
+
+        if (!await IndexExistsAsync(connection, "dbo", "Products", "IX_Products_ProductNumber"))
+        {
+            issues.Add("缺少索引 dbo.Products.IX_Products_ProductNumber");
+        }
+
+        if (!await IndexExistsAsync(connection, "dbo", "CustomerFeedbackMedia", "IX_CustomerFeedbackMedia_Feedback"))
+        {
+            issues.Add("缺少索引 dbo.CustomerFeedbackMedia.IX_CustomerFeedbackMedia_Feedback");
+        }
+
+        if (!await IndexExistsAsync(connection, "dbo", "FoodMedicineMaterials", "IX_FoodMedicineMaterials_Name"))
+        {
+            issues.Add("缺少索引 dbo.FoodMedicineMaterials.IX_FoodMedicineMaterials_Name");
+        }
+
+        if (!await IndexExistsAsync(connection, "dbo", "FoodMedicineMaterialTags", "IX_FoodMedicineMaterialTags_Tag"))
+        {
+            issues.Add("缺少索引 dbo.FoodMedicineMaterialTags.IX_FoodMedicineMaterialTags_Tag");
+        }
+
+        if (!await IndexExistsAsync(connection, "dbo", "ProductFoodMedicineIngredients", "IX_ProductFoodMedicineIngredients_Product"))
+        {
+            issues.Add("缺少索引 dbo.ProductFoodMedicineIngredients.IX_ProductFoodMedicineIngredients_Product");
+        }
+
+        if (!await IndexExistsAsync(connection, "dbo", "TeaTreatmentSolutions", "IX_TeaTreatmentSolutions_SecondaryCategory"))
+        {
+            issues.Add("缺少索引 dbo.TeaTreatmentSolutions.IX_TeaTreatmentSolutions_SecondaryCategory");
+        }
+
+        if (issues.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "数据库结构未完成迁移，API 启动已停止。请先备份数据库并执行：powershell -ExecutionPolicy Bypass -File .\\database\\sqlserver\\migrate.ps1。问题：" +
+                string.Join("；", issues));
+        }
+    }
+
+    private static async Task<bool> TableExistsAsync(SqlConnection connection, string schemaName, string tableName)
     {
         await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
         command.CommandText = """
-            IF EXISTS (SELECT 1 FROM dbo.AppState WHERE AppKey = @key)
-            BEGIN
-                UPDATE dbo.AppState SET JsonContent = @json, UpdatedAt = SYSUTCDATETIME() WHERE AppKey = @key
-            END
-            ELSE
-            BEGIN
-                INSERT INTO dbo.AppState (AppKey, JsonContent, UpdatedAt) VALUES (@key, @json, SYSUTCDATETIME())
-            END
+            SELECT COUNT(1)
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = @SchemaName
+              AND TABLE_NAME = @TableName
+              AND TABLE_TYPE = 'BASE TABLE'
             """;
-        command.Parameters.Add(new SqlParameter("@key", SqlDbType.NVarChar, 100) { Value = AppKey });
-        command.Parameters.Add(new SqlParameter("@json", SqlDbType.NVarChar, -1) { Value = json });
-        await command.ExecuteNonQueryAsync();
+        command.Parameters.Add(Parameter("@SchemaName", schemaName));
+        command.Parameters.Add(Parameter("@TableName", tableName));
+        return Convert.ToInt32(await command.ExecuteScalarAsync()) > 0;
+    }
+
+    private static async Task<bool> ColumnExistsAsync(SqlConnection connection, string schemaName, string tableName, string columnName)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(1)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = @SchemaName
+              AND TABLE_NAME = @TableName
+              AND COLUMN_NAME = @ColumnName
+            """;
+        command.Parameters.Add(Parameter("@SchemaName", schemaName));
+        command.Parameters.Add(Parameter("@TableName", tableName));
+        command.Parameters.Add(Parameter("@ColumnName", columnName));
+        return Convert.ToInt32(await command.ExecuteScalarAsync()) > 0;
+    }
+
+    private static async Task<bool> ColumnIsNullableAsync(SqlConnection connection, string schemaName, string tableName, string columnName)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT IS_NULLABLE
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = @SchemaName
+              AND TABLE_NAME = @TableName
+              AND COLUMN_NAME = @ColumnName
+            """;
+        command.Parameters.Add(Parameter("@SchemaName", schemaName));
+        command.Parameters.Add(Parameter("@TableName", tableName));
+        command.Parameters.Add(Parameter("@ColumnName", columnName));
+        var result = await command.ExecuteScalarAsync();
+        return string.Equals(result?.ToString(), "YES", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<bool> IndexExistsAsync(SqlConnection connection, string schemaName, string tableName, string indexName)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(1)
+            FROM sys.indexes index_info
+            INNER JOIN sys.tables table_info ON table_info.object_id = index_info.object_id
+            INNER JOIN sys.schemas schema_info ON schema_info.schema_id = table_info.schema_id
+            WHERE schema_info.name = @SchemaName
+              AND table_info.name = @TableName
+              AND index_info.name = @IndexName
+            """;
+        command.Parameters.Add(Parameter("@SchemaName", schemaName));
+        command.Parameters.Add(Parameter("@TableName", tableName));
+        command.Parameters.Add(Parameter("@IndexName", indexName));
+        return Convert.ToInt32(await command.ExecuteScalarAsync()) > 0;
     }
 
     private async Task<bool> HasNormalizedDataAsync(SqlConnection connection)
@@ -2676,21 +3105,6 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         return result is not null && result != DBNull.Value && Convert.ToInt64(result) > 0;
     }
 
-    private async Task<PlatformState?> LoadAppStateAsync(SqlConnection connection)
-    {
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT JsonContent FROM dbo.AppState WHERE AppKey = @key";
-        command.Parameters.Add(new SqlParameter("@key", SqlDbType.NVarChar, 100) { Value = AppKey });
-
-        var result = await command.ExecuteScalarAsync();
-        if (result is null || result == DBNull.Value)
-        {
-            return null;
-        }
-
-        return JsonSerializer.Deserialize<PlatformState>(result.ToString()!, _jsonOptions) ?? SeedData.Create();
-    }
-
     private async Task<PlatformState> LoadNormalizedStateAsync(SqlConnection connection)
     {
         var state = new PlatformState
@@ -2699,6 +3113,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             MembershipLevels = await LoadMembershipLevelsAsync(connection),
             Consultants = await LoadConsultantsAsync(connection),
             Admins = await LoadAdminsAsync(connection),
+            HomeCategorySections = await LoadHomeCategorySectionsAsync(connection),
             Categories = await LoadCategoriesAsync(connection),
             Products = await LoadProductsAsync(connection),
             Sessions = await LoadSessionsAsync(connection),
@@ -2706,6 +3121,17 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             TherapyPlans = await LoadPlansAsync(connection),
             PaymentOrders = await LoadPaymentOrdersAsync(connection),
             FulfillmentOrders = await LoadFulfillmentOrdersAsync(connection),
+            MemberHomeSettings = await LoadMemberHomeSettingsAsync(connection),
+            ConsultationSettings = await LoadConsultationSettingsAsync(connection),
+            PaymentSettings = await LoadPaymentSettingsAsync(connection),
+            TreatmentCycleSettings = await LoadTreatmentCycleSettingsAsync(connection),
+            TreatmentCycleOptions = await LoadTreatmentCycleOptionsAsync(connection),
+            ConstitutionTypes = await LoadConstitutionTypesAsync(connection),
+            SyndromeChildConstitutionPlans = await LoadSyndromeChildConstitutionPlansAsync(connection),
+            MallBulkDiscountSettings = await LoadMallBulkDiscountSettingsAsync(connection),
+            MallBulkDiscountOptions = await LoadMallBulkDiscountOptionsAsync(connection),
+            TeaAddonGiftSettings = await LoadTeaAddonGiftSettingsAsync(connection),
+            TeaTreatmentSolutions = await LoadTeaTreatmentSolutionsAsync(connection),
             PromotionSettings = await LoadPromotionSettingsAsync(connection),
             PromotionApplications = await LoadPromotionApplicationsAsync(connection),
             CommissionRecords = await LoadCommissionRecordsAsync(connection),
@@ -2722,7 +3148,10 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             SignalMessages = await LoadSignalMessagesAsync(connection),
             ActionLogs = await LoadActionLogsAsync(connection),
             SearchHotKeywords = await LoadSearchHotKeywordsAsync(connection),
+            FoodMedicineMaterials = await LoadFoodMedicineMaterialsAsync(connection),
+            FoodMedicineMaterialTags = await LoadFoodMedicineMaterialTagsAsync(connection),
             CustomerFeedbacks = await LoadCustomerFeedbacksAsync(connection),
+            CustomerFeedbackMedia = await LoadCustomerFeedbackMediaAsync(connection),
             RegionProvinces = await LoadRegionProvincesAsync(connection),
             RegionCities = await LoadRegionCitiesAsync(connection),
             RegionDistricts = await LoadRegionDistrictsAsync(connection)
@@ -2977,6 +3406,37 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         return admins;
     }
 
+    private async Task<List<HomeCategorySection>> LoadHomeCategorySectionsAsync(SqlConnection connection)
+    {
+        var sections = new List<HomeCategorySection>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Code, Title, Subtitle, MoreLabel, RouteType, SortOrder, Active, CreatedAt, UpdatedAt
+            FROM dbo.HomeCategorySections
+            ORDER BY SortOrder, Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            sections.Add(new HomeCategorySection
+            {
+                Id = reader.GetString(0),
+                Code = reader.GetString(1),
+                Title = reader.GetString(2),
+                Subtitle = reader.GetString(3),
+                MoreLabel = reader.GetString(4),
+                RouteType = reader.GetString(5),
+                SortOrder = reader.GetInt32(6),
+                Active = reader.GetBoolean(7),
+                CreatedAt = reader.GetDateTime(8),
+                UpdatedAt = reader.GetDateTime(9)
+            });
+        }
+
+        return sections;
+    }
+
     private async Task<List<SyndromeCategory>> LoadCategoriesAsync(SqlConnection connection)
     {
         var categories = new List<SyndromeCategory>();
@@ -2985,7 +3445,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT Id, Name, SortOrder, Description, LogoImageUrl, HomeGroup, FunctionDescriptionEnabled, FunctionDescriptionHtml, Active
+                SELECT Id, Name, SortOrder, Description, LogoImageUrl, HomeGroup, HomeSectionId, FunctionDescriptionEnabled, FunctionDescriptionHtml, Active
                 FROM dbo.SyndromeCategories
                 ORDER BY SortOrder, Id
                 """;
@@ -3001,9 +3461,10 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     Description = reader.GetString(3),
                     LogoImageUrl = reader.GetString(4),
                     HomeGroup = reader.GetString(5),
-                    FunctionDescriptionEnabled = reader.GetBoolean(6),
-                    FunctionDescriptionHtml = reader.GetString(7),
-                    Active = reader.GetBoolean(8)
+                    HomeSectionId = reader.GetString(6),
+                    FunctionDescriptionEnabled = reader.GetBoolean(7),
+                    FunctionDescriptionHtml = reader.GetString(8),
+                    Active = reader.GetBoolean(9)
                 };
                 categories.Add(category);
                 lookup[category.Id] = category;
@@ -3013,7 +3474,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT Id, CategoryId, Name, SortOrder, Description, TongueImageUrl, TongueDescription, Active
+                SELECT Id, CategoryId, Name, SortOrder, Description, LogoImageUrl, TongueImageUrl, TongueDescription, TongueImageIsUniqueDiagnosis, Active
                 FROM dbo.SyndromeChildCategories
                 ORDER BY CategoryId, SortOrder, Id
                 """;
@@ -3033,9 +3494,11 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     Name = reader.GetString(2),
                     SortOrder = reader.GetInt32(3),
                     Description = reader.GetString(4),
-                    TongueImageUrl = reader.GetString(5),
-                    TongueDescription = reader.GetString(6),
-                    Active = reader.GetBoolean(7)
+                    LogoImageUrl = reader.GetString(5),
+                    TongueImageUrl = reader.GetString(6),
+                    TongueDescription = reader.GetString(7),
+                    TongueImageIsUniqueDiagnosis = reader.GetBoolean(8),
+                    Active = reader.GetBoolean(9)
                 });
             }
         }
@@ -3047,7 +3510,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT Id, SecondaryCategoryId, Name, Active, SortOrder, Remark
+                SELECT Id, SecondaryCategoryId, Name, Active, SortOrder, Remark, IsUniqueDiagnosis
                 FROM dbo.CommonSymptoms
                 ORDER BY SecondaryCategoryId, SortOrder, Id
                 """;
@@ -3068,7 +3531,8 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     Name = reader.GetString(2),
                     Active = reader.GetBoolean(3),
                     SortOrder = reader.GetInt32(4),
-                    Remark = reader.GetString(5)
+                    Remark = reader.GetString(5),
+                    IsUniqueDiagnosis = reader.GetBoolean(6)
                 });
             }
         }
@@ -3105,6 +3569,73 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         return categories;
     }
 
+    private async Task<List<ConstitutionType>> LoadConstitutionTypesAsync(SqlConnection connection)
+    {
+        var items = new List<ConstitutionType>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Code, Name, NickName, CoreFeatures, ExternalSigns, CommonProblems,
+                   UserFriendlySummary, SortOrder, Active, CreatedAt, UpdatedAt
+            FROM dbo.ConstitutionTypes
+            ORDER BY SortOrder, Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            items.Add(new ConstitutionType
+            {
+                Id = reader.GetString(0),
+                Code = reader.GetString(1),
+                Name = reader.GetString(2),
+                NickName = reader.GetString(3),
+                CoreFeatures = reader.GetString(4),
+                ExternalSigns = reader.GetString(5),
+                CommonProblems = reader.GetString(6),
+                UserFriendlySummary = reader.GetString(7),
+                SortOrder = reader.GetInt32(8),
+                Active = reader.GetBoolean(9),
+                CreatedAt = reader.GetDateTime(10),
+                UpdatedAt = reader.GetDateTime(11)
+            });
+        }
+
+        return items;
+    }
+
+    private async Task<List<SyndromeChildConstitutionPlan>> LoadSyndromeChildConstitutionPlansAsync(SqlConnection connection)
+    {
+        var items = new List<SyndromeChildConstitutionPlan>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, SecondaryCategoryId, ConstitutionTypeId, ConstitutionPatternName, MainFeatures,
+                   TeaTherapyPrinciple, TeaTreatmentSolutionId, SortOrder, Active, CreatedAt, UpdatedAt
+            FROM dbo.SyndromeChildConstitutionPlans
+            ORDER BY SecondaryCategoryId, SortOrder, Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            items.Add(new SyndromeChildConstitutionPlan
+            {
+                Id = reader.GetString(0),
+                SecondaryCategoryId = reader.GetString(1),
+                ConstitutionTypeId = reader.GetString(2),
+                ConstitutionPatternName = reader.GetString(3),
+                MainFeatures = reader.GetString(4),
+                TeaTherapyPrinciple = reader.GetString(5),
+                TeaTreatmentSolutionId = reader.IsDBNull(6) ? null : reader.GetString(6),
+                SortOrder = reader.GetInt32(7),
+                Active = reader.GetBoolean(8),
+                CreatedAt = reader.GetDateTime(9),
+                UpdatedAt = reader.GetDateTime(10)
+            });
+        }
+
+        return items;
+    }
+
     private async Task<List<Product>> LoadProductsAsync(SqlConnection connection)
     {
         var products = new List<Product>();
@@ -3113,9 +3644,9 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT Id, Sku, Name, [Line], Price, BaseSalesCount, SortOrder, PrimaryCategoryId, SecondaryCategoryId, SuitableFor, Contraindications,
+                SELECT Id, Sku, ProductNumber, Name, [Line], Price, BaseSalesCount, SortOrder, PrimaryCategoryId, SecondaryCategoryId, SuitableFor, Contraindications,
                        HomeRecommended, HomeRecommendSortOrder, HomeRecommendBadge, HomeRecommendText,
-                       Active, CreatedAt
+                       TeaAddonGiftEnabled, Active, CreatedAt
                 FROM dbo.Products
                 ORDER BY SortOrder, CreatedAt, Id
                 """;
@@ -3127,21 +3658,23 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 {
                     Id = reader.GetString(0),
                     Sku = reader.GetString(1),
-                    Name = reader.GetString(2),
-                    Line = reader.GetString(3),
-                    Price = reader.GetDecimal(4),
-                    BaseSalesCount = reader.GetInt32(5),
-                    SortOrder = reader.GetInt32(6),
-                    PrimaryCategoryId = reader.GetString(7),
-                    SecondaryCategoryId = reader.GetString(8),
-                    SuitableFor = reader.GetString(9),
-                    Contraindications = reader.GetString(10),
-                    HomeRecommended = reader.GetBoolean(11),
-                    HomeRecommendSortOrder = reader.GetInt32(12),
-                    HomeRecommendBadge = reader.GetString(13),
-                    HomeRecommendText = reader.GetString(14),
-                    Active = reader.GetBoolean(15),
-                    CreatedAt = reader.GetDateTime(16)
+                    ProductNumber = reader.GetString(2),
+                    Name = reader.GetString(3),
+                    Line = reader.GetString(4),
+                    Price = reader.GetDecimal(5),
+                    BaseSalesCount = reader.GetInt32(6),
+                    SortOrder = reader.GetInt32(7),
+                    PrimaryCategoryId = reader.GetString(8),
+                    SecondaryCategoryId = reader.GetString(9),
+                    SuitableFor = reader.GetString(10),
+                    Contraindications = reader.GetString(11),
+                    HomeRecommended = reader.GetBoolean(12),
+                    HomeRecommendSortOrder = reader.GetInt32(13),
+                    HomeRecommendBadge = reader.GetString(14),
+                    HomeRecommendText = reader.GetString(15),
+                    TeaAddonGiftEnabled = reader.GetBoolean(16),
+                    Active = reader.GetBoolean(17),
+                    CreatedAt = reader.GetDateTime(18)
                 };
 
                 products.Add(product);
@@ -3181,6 +3714,39 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 if (lookup.TryGetValue(reader.GetString(0), out var product))
                 {
                     product.ExtraSymptomIds.Add(reader.GetString(1));
+                }
+            }
+        }
+
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT ingredient.Id, ingredient.ProductId, ingredient.MaterialId,
+                       material.Name, material.Category, material.OfficialSourceBatch,
+                       ingredient.AmountGrams, ingredient.SortOrder, ingredient.CreatedAt, ingredient.UpdatedAt
+                FROM dbo.ProductFoodMedicineIngredients ingredient
+                INNER JOIN dbo.FoodMedicineMaterials material ON material.Id = ingredient.MaterialId
+                ORDER BY ingredient.ProductId, ingredient.SortOrder, ingredient.Id
+                """;
+
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                if (lookup.TryGetValue(reader.GetString(1), out var product))
+                {
+                    product.Ingredients.Add(new ProductFoodMedicineIngredient
+                    {
+                        Id = reader.GetString(0),
+                        ProductId = reader.GetString(1),
+                        MaterialId = reader.GetString(2),
+                        MaterialName = reader.GetString(3),
+                        MaterialCategory = reader.GetString(4),
+                        MaterialOfficialSourceBatch = reader.GetString(5),
+                        AmountGrams = reader.GetDecimal(6),
+                        SortOrder = reader.GetInt32(7),
+                        CreatedAt = reader.GetDateTime(8),
+                        UpdatedAt = reader.GetDateTime(9)
+                    });
                 }
             }
         }
@@ -3380,7 +3946,8 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT PlanId, ProductId, ProductName, Sku, [Line], ProductRole, OriginalUnitPrice, UnitPrice, DiscountRate, Quantity, Days, DiscountAmount, Subtotal
+                SELECT PlanId, ProductId, ProductName, Sku, [Line], ProductRole, OriginalUnitPrice, UnitPrice, DiscountRate,
+                       PackageSize, PackageCount, BulkDiscountRate, Quantity, Days, DiscountAmount, Subtotal
                 FROM dbo.PlanItems
                 ORDER BY PlanId, Id
                 """;
@@ -3393,7 +3960,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     continue;
                 }
 
-                plan.PlanItems.Add(new PlanItem
+                var planItem = new PlanItem
                 {
                     ProductId = reader.GetString(1),
                     ProductName = reader.GetString(2),
@@ -3403,11 +3970,16 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     OriginalUnitPrice = reader.GetDecimal(6),
                     UnitPrice = reader.GetDecimal(7),
                     DiscountRate = reader.GetDecimal(8),
-                    Quantity = reader.GetInt32(9),
-                    Days = reader.GetInt32(10),
-                    DiscountAmount = reader.GetDecimal(11),
-                    Subtotal = reader.GetDecimal(12)
-                });
+                    PackageSize = reader.GetInt32(9),
+                    PackageCount = reader.GetInt32(10),
+                    BulkDiscountRate = reader.GetDecimal(11),
+                    Quantity = reader.GetInt32(12),
+                    Days = reader.GetInt32(13),
+                    DiscountAmount = reader.GetDecimal(14),
+                    Subtotal = reader.GetDecimal(15)
+                };
+                NormalizePlanItemPricing(planItem);
+                plan.PlanItems.Add(planItem);
             }
         }
 
@@ -3573,6 +4145,239 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         };
     }
 
+    private async Task<MemberHomeSettings> LoadMemberHomeSettingsAsync(SqlConnection connection, SqlTransaction? transaction = null)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT TOP (1) BackgroundImageUrl, BrandLogoImageUrl, BrandName, BrandDescription, UpdatedAt
+            FROM dbo.MemberHomeSettings
+            ORDER BY Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return new MemberHomeSettings();
+        }
+
+        return new MemberHomeSettings
+        {
+            BackgroundImageUrl = reader.GetString(0),
+            BrandLogoImageUrl = reader.GetString(1),
+            BrandName = reader.GetString(2),
+            BrandDescription = reader.GetString(3),
+            UpdatedAt = reader.GetDateTime(4)
+        };
+    }
+
+    private async Task<ConsultationSettings> LoadConsultationSettingsAsync(SqlConnection connection, SqlTransaction? transaction = null)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT TOP (1) LiveVideoEnabled, OnlineChatWelcomeMessage, UpdatedAt
+            FROM dbo.ConsultationSettings
+            ORDER BY Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return new ConsultationSettings();
+        }
+
+        return new ConsultationSettings
+        {
+            LiveVideoEnabled = reader.GetBoolean(0),
+            OnlineChatWelcomeMessage = reader.IsDBNull(1) ? DefaultOnlineChatWelcomeMessage : reader.GetString(1),
+            UpdatedAt = reader.GetDateTime(2)
+        };
+    }
+
+    private async Task<PaymentSettings> LoadPaymentSettingsAsync(SqlConnection connection, SqlTransaction? transaction = null)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT TOP (1) WalletPaymentEnabled, UpdatedAt
+            FROM dbo.PaymentSettings
+            ORDER BY Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return new PaymentSettings();
+        }
+
+        return new PaymentSettings
+        {
+            WalletPaymentEnabled = reader.GetBoolean(0),
+            UpdatedAt = reader.GetDateTime(1)
+        };
+    }
+
+    private async Task<TreatmentCycleSettings> LoadTreatmentCycleSettingsAsync(SqlConnection connection, SqlTransaction? transaction = null)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT TOP (1) DefaultDays, PromptText, UpdatedAt
+            FROM dbo.TreatmentCycleSettings
+            ORDER BY Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return new TreatmentCycleSettings();
+        }
+
+        return new TreatmentCycleSettings
+        {
+            DefaultDays = reader.GetInt32(0),
+            PromptText = reader.GetString(1),
+            UpdatedAt = reader.GetDateTime(2)
+        };
+    }
+
+    private async Task<List<TreatmentCycleOption>> LoadTreatmentCycleOptionsAsync(SqlConnection connection)
+    {
+        var options = new List<TreatmentCycleOption>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Days, Label, SortOrder, Active, UpdatedAt
+            FROM dbo.TreatmentCycleOptions
+            ORDER BY SortOrder, Days
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            options.Add(new TreatmentCycleOption
+            {
+                Id = reader.GetString(0),
+                Days = reader.GetInt32(1),
+                Label = reader.GetString(2),
+                SortOrder = reader.GetInt32(3),
+                Active = reader.GetBoolean(4),
+                UpdatedAt = reader.GetDateTime(5)
+            });
+        }
+
+        return options;
+    }
+
+    private async Task<MallBulkDiscountSettings> LoadMallBulkDiscountSettingsAsync(SqlConnection connection, SqlTransaction? transaction = null)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT TOP (1) UpdatedAt
+            FROM dbo.MallBulkDiscountSettings
+            ORDER BY Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return new MallBulkDiscountSettings();
+        }
+
+        return new MallBulkDiscountSettings
+        {
+            UpdatedAt = reader.GetDateTime(0)
+        };
+    }
+
+    private async Task<List<MallBulkDiscountOption>> LoadMallBulkDiscountOptionsAsync(SqlConnection connection)
+    {
+        var options = new List<MallBulkDiscountOption>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, PackageSize, Label, DiscountRate, SortOrder, Active, Recommended, UpdatedAt
+            FROM dbo.MallBulkDiscountOptions
+            ORDER BY SortOrder, PackageSize
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            options.Add(new MallBulkDiscountOption
+            {
+                Id = reader.GetString(0),
+                PackageSize = reader.GetInt32(1),
+                Label = reader.GetString(2),
+                DiscountRate = reader.GetDecimal(3),
+                SortOrder = reader.GetInt32(4),
+                Active = reader.GetBoolean(5),
+                Recommended = reader.GetBoolean(6),
+                UpdatedAt = reader.GetDateTime(7)
+            });
+        }
+
+        return options;
+    }
+
+    private async Task<TeaAddonGiftSettings> LoadTeaAddonGiftSettingsAsync(SqlConnection connection, SqlTransaction? transaction = null)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT TOP (1) GlobalFreeEnabled, UpdatedAt
+            FROM dbo.TeaAddonGiftSettings
+            ORDER BY Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return new TeaAddonGiftSettings();
+        }
+
+        return new TeaAddonGiftSettings
+        {
+            GlobalFreeEnabled = reader.GetBoolean(0),
+            UpdatedAt = reader.GetDateTime(1)
+        };
+    }
+
+    private async Task<List<TeaTreatmentSolution>> LoadTeaTreatmentSolutionsAsync(SqlConnection connection)
+    {
+        var solutions = new List<TeaTreatmentSolution>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, SecondaryCategoryId, ProductId, ImageUrl, Name, [Description],
+                   Days, Price, Tags, SortOrder, Active, CreatedAt, UpdatedAt
+            FROM dbo.TeaTreatmentSolutions
+            ORDER BY SecondaryCategoryId, SortOrder, CreatedAt, Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            solutions.Add(new TeaTreatmentSolution
+            {
+                Id = reader.GetString(0),
+                SecondaryCategoryId = reader.GetString(1),
+                ProductId = reader.GetString(2),
+                ImageUrl = reader.GetString(3),
+                Name = reader.GetString(4),
+                Description = reader.GetString(5),
+                Days = reader.GetInt32(6),
+                Price = reader.GetDecimal(7),
+                Tags = SplitDelimitedValues(reader.GetString(8)),
+                SortOrder = reader.GetInt32(9),
+                Active = reader.GetBoolean(10),
+                CreatedAt = reader.GetDateTime(11),
+                UpdatedAt = reader.GetDateTime(12)
+            });
+        }
+
+        return solutions;
+    }
+
     private async Task<List<SearchHotKeyword>> LoadSearchHotKeywordsAsync(SqlConnection connection)
     {
         var keywords = new List<SearchHotKeyword>();
@@ -3599,13 +4404,75 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         return keywords;
     }
 
+    private async Task<List<FoodMedicineMaterial>> LoadFoodMedicineMaterialsAsync(SqlConnection connection)
+    {
+        var materials = new List<FoodMedicineMaterial>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Name, AliasNames, OfficialSourceBatch, Category, NatureFlavor,
+                   TraditionalDirection, PlainEffectSummary, SuitableFor, UsageSuggestion,
+                   Cautions, NotForMedicalClaim, SortOrder, Active, UpdatedAt, ImageUrl
+            FROM dbo.FoodMedicineMaterials
+            ORDER BY SortOrder, Name
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            materials.Add(new FoodMedicineMaterial
+            {
+                Id = reader.GetString(0),
+                Name = reader.GetString(1),
+                AliasNames = reader.GetString(2),
+                OfficialSourceBatch = reader.GetString(3),
+                Category = reader.GetString(4),
+                NatureFlavor = reader.GetString(5),
+                TraditionalDirection = reader.GetString(6),
+                PlainEffectSummary = reader.GetString(7),
+                SuitableFor = reader.GetString(8),
+                UsageSuggestion = reader.GetString(9),
+                Cautions = reader.GetString(10),
+                NotForMedicalClaim = reader.GetString(11),
+                SortOrder = reader.GetInt32(12),
+                Active = reader.GetBoolean(13),
+                UpdatedAt = reader.GetDateTime(14),
+                ImageUrl = reader.GetString(15)
+            });
+        }
+
+        return materials;
+    }
+
+    private async Task<List<FoodMedicineMaterialTag>> LoadFoodMedicineMaterialTagsAsync(SqlConnection connection)
+    {
+        var tags = new List<FoodMedicineMaterialTag>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT MaterialId, Tag
+            FROM dbo.FoodMedicineMaterialTags
+            ORDER BY MaterialId, Tag
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            tags.Add(new FoodMedicineMaterialTag
+            {
+                MaterialId = reader.GetString(0),
+                Tag = reader.GetString(1)
+            });
+        }
+
+        return tags;
+    }
+
     private async Task<List<CustomerFeedback>> LoadCustomerFeedbacksAsync(SqlConnection connection)
     {
         var feedbacks = new List<CustomerFeedback>();
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, PrimaryCategoryId, SecondaryCategoryId, AnonymousName, AgeRange, DirectionText, CycleText,
-                   Title, Summary, Content, EffectTags, CoverImageUrl, VideoUrl, SortOrder, Featured, Active, CreatedAt, UpdatedAt
+                   StartTreatmentAt, Title, Summary, Content, EffectTags, SortOrder, Featured, Active, CreatedAt, UpdatedAt
             FROM dbo.CustomerFeedbacks
             ORDER BY SortOrder, UpdatedAt DESC, Id
             """;
@@ -3623,17 +4490,16 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     AgeRange = reader.GetString(4),
                     DirectionText = reader.GetString(5),
                     CycleText = reader.GetString(6),
-                    Title = reader.GetString(7),
-                    Summary = reader.GetString(8),
-                    Content = reader.GetString(9),
-                    EffectTags = reader.GetString(10),
-                    CoverImageUrl = reader.GetString(11),
-                    VideoUrl = reader.GetString(12),
-                    SortOrder = reader.GetInt32(13),
-                    Featured = reader.GetBoolean(14),
-                    Active = reader.GetBoolean(15),
-                    CreatedAt = reader.GetDateTime(16),
-                    UpdatedAt = reader.GetDateTime(17),
+                    StartTreatmentAt = reader.IsDBNull(7) ? null : reader.GetDateTime(7),
+                    Title = reader.GetString(8),
+                    Summary = reader.GetString(9),
+                    Content = reader.GetString(10),
+                    EffectTags = reader.GetString(11),
+                    SortOrder = reader.GetInt32(12),
+                    Featured = reader.GetBoolean(13),
+                    Active = reader.GetBoolean(14),
+                    CreatedAt = reader.GetDateTime(15),
+                    UpdatedAt = reader.GetDateTime(16),
                     CommonSymptomIds = [],
                     ExtraSymptomIds = []
                 });
@@ -3675,6 +4541,34 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         }
 
         return feedbacks;
+    }
+
+    private async Task<List<CustomerFeedbackMedia>> LoadCustomerFeedbackMediaAsync(SqlConnection connection)
+    {
+        var media = new List<CustomerFeedbackMedia>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, FeedbackId, MediaType, MediaStage, StorageUrl, SortOrder, CreatedAt
+            FROM dbo.CustomerFeedbackMedia
+            ORDER BY FeedbackId, SortOrder, CreatedAt, Id
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            media.Add(new CustomerFeedbackMedia
+            {
+                Id = reader.GetString(0),
+                FeedbackId = reader.GetString(1),
+                MediaType = reader.GetString(2),
+                MediaStage = reader.GetString(3),
+                StorageUrl = reader.GetString(4),
+                SortOrder = reader.GetInt32(5),
+                CreatedAt = reader.GetDateTime(6)
+            });
+        }
+
+        return media;
     }
 
     private async Task<List<PromotionApplication>> LoadPromotionApplicationsAsync(SqlConnection connection)
@@ -4121,6 +5015,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     "common-"),
                 ["searchHotKeyword"] = NextNumber(state.SearchHotKeywords.Select(item => item.Id), "search-hot-"),
                 ["customerFeedback"] = NextNumber(state.CustomerFeedbacks.Select(item => item.Id), "feedback-"),
+                ["customerFeedbackMedia"] = NextNumber(state.CustomerFeedbackMedia.Select(item => item.Id), "feedback-media-"),
                 ["member"] = NextNumber(state.Members.Select(item => item.Id), "member-"),
                 ["session"] = NextNumber(state.Sessions.Select(item => item.Id), "session-"),
                 ["diagnosis"] = NextNumber(state.DiagnosisRecords.Select(item => item.Id), "diagnosis-"),
@@ -4136,7 +5031,11 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 ["walletAccount"] = NextNumber(state.WalletAccounts.Select(item => item.Id), "wallet-account-"),
                 ["walletTransaction"] = NextNumber(state.WalletTransactions.Select(item => item.Id), "wallet-transaction-"),
                 ["walletTransfer"] = NextNumber(state.WalletTransferRecords.Select(item => item.Id), "wallet-transfer-"),
+                ["product"] = NextNumber(state.Products.Select(item => item.Id), "product-"),
                 ["productMedia"] = NextNumber(state.ProductMedia.Select(item => item.Id), "product-media-"),
+                ["productIngredient"] = NextNumber(state.Products.SelectMany(item => item.Ingredients).Select(item => item.Id), "product-ingredient-"),
+                ["teaTreatmentSolution"] = NextNumber(state.TeaTreatmentSolutions.Select(item => item.Id), "tea-solution-"),
+                ["wellnessClassArticle"] = NextNumber(state.WellnessClassArticles.Select(item => item.Id), "wellness-class-"),
                 ["therapyDiaryPost"] = NextNumber(state.TherapyDiaryPosts.Select(item => item.Id), "diary-post-"),
                 ["therapyDiaryAttachment"] = NextNumber(state.TherapyDiaryAttachments.Select(item => item.Id), "diary-attachment-"),
                 ["therapyDiaryComment"] = NextNumber(state.TherapyDiaryComments.Select(item => item.Id), "diary-comment-")
@@ -4171,10 +5070,296 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
     }
 
     private PlatformState CloneState(PlatformState state)
-        => JsonSerializer.Deserialize<PlatformState>(
-               JsonSerializer.Serialize(state, _jsonOptions),
-               _jsonOptions)
-           ?? throw new InvalidOperationException("Failed to clone platform state.");
+    {
+        var clone = JsonSerializer.Deserialize<PlatformState>(
+                JsonSerializer.Serialize(state, _jsonOptions),
+                _jsonOptions)
+            ?? throw new InvalidOperationException("Failed to clone platform state.");
+
+        RestoreSensitiveFields(state, clone);
+        return clone;
+    }
+
+    private static void RestoreSensitiveFields(PlatformState source, PlatformState clone)
+    {
+        var memberPasswords = source.Members.ToDictionary(item => item.Id, item => item.Password, StringComparer.OrdinalIgnoreCase);
+        foreach (var member in clone.Members)
+        {
+            if (memberPasswords.TryGetValue(member.Id, out var password))
+            {
+                member.Password = password;
+            }
+        }
+
+        var consultantPasswords = source.Consultants.ToDictionary(item => item.Id, item => item.Password, StringComparer.OrdinalIgnoreCase);
+        foreach (var consultant in clone.Consultants)
+        {
+            if (consultantPasswords.TryGetValue(consultant.Id, out var password))
+            {
+                consultant.Password = password;
+            }
+        }
+
+        var adminPasswords = source.Admins.ToDictionary(item => item.Id, item => item.Password, StringComparer.OrdinalIgnoreCase);
+        foreach (var admin in clone.Admins)
+        {
+            if (adminPasswords.TryGetValue(admin.Id, out var password))
+            {
+                admin.Password = password;
+            }
+        }
+
+        var ingredientsByProduct = source.Products.ToDictionary(
+            item => item.Id,
+            item => item.Ingredients
+                .Select(ingredient => new ProductFoodMedicineIngredient
+                {
+                    Id = ingredient.Id,
+                    ProductId = ingredient.ProductId,
+                    MaterialId = ingredient.MaterialId,
+                    MaterialName = ingredient.MaterialName,
+                    MaterialCategory = ingredient.MaterialCategory,
+                    MaterialOfficialSourceBatch = ingredient.MaterialOfficialSourceBatch,
+                    AmountGrams = ingredient.AmountGrams,
+                    SortOrder = ingredient.SortOrder,
+                    CreatedAt = ingredient.CreatedAt,
+                    UpdatedAt = ingredient.UpdatedAt
+                })
+                .ToList(),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var product in clone.Products)
+        {
+            if (ingredientsByProduct.TryGetValue(product.Id, out var ingredients))
+            {
+                product.Ingredients = ingredients;
+            }
+        }
+    }
+
+    private static void EnsureProductNumbers(PlatformState state)
+    {
+        var needsNumber = new List<Product>();
+        var used = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var product in state.Products.OrderBy(item => item.SortOrder).ThenBy(item => item.CreatedAt).ThenBy(item => item.Id))
+        {
+            var normalized = product.ProductNumber?.Trim() ?? string.Empty;
+            if (IsValidProductNumber(normalized) && used.Add(normalized))
+            {
+                product.ProductNumber = normalized;
+                continue;
+            }
+
+            product.ProductNumber = string.Empty;
+            needsNumber.Add(product);
+        }
+
+        foreach (var product in needsNumber)
+        {
+            product.ProductNumber = NextProductNumber(state);
+            used.Add(product.ProductNumber);
+        }
+    }
+
+    private static string NextProductNumber(PlatformState state)
+    {
+        var used = state.Products
+            .Select(item => item.ProductNumber?.Trim() ?? string.Empty)
+            .Where(IsValidProductNumber)
+            .ToHashSet(StringComparer.Ordinal);
+
+        for (var value = 1; value <= 9999; value++)
+        {
+            var candidate = value.ToString("0000");
+            if (!used.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("产品编号已用尽，请清理无效产品后再试。");
+    }
+
+    private static bool IsValidProductNumber(string value)
+        => value.Length == 4 && value.All(char.IsDigit);
+
+    private static void EnsureConsultationSettingsDefaults(PlatformState state)
+    {
+        state.ConsultationSettings ??= new ConsultationSettings();
+        state.ConsultationSettings.OnlineChatWelcomeMessage ??= DefaultOnlineChatWelcomeMessage;
+        if (state.ConsultationSettings.UpdatedAt == default)
+        {
+            state.ConsultationSettings.UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
+    private static void EnsurePaymentSettingsDefaults(PlatformState state)
+    {
+        state.PaymentSettings ??= new PaymentSettings();
+        if (state.PaymentSettings.UpdatedAt == default)
+        {
+            state.PaymentSettings.UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
+    private static void EnsureTreatmentCycleSettingsDefaults(PlatformState state)
+    {
+        state.TreatmentCycleSettings ??= new TreatmentCycleSettings();
+        if (state.TreatmentCycleSettings.DefaultDays <= 0)
+        {
+            state.TreatmentCycleSettings.DefaultDays = 20;
+        }
+
+        if (string.IsNullOrWhiteSpace(state.TreatmentCycleSettings.PromptText))
+        {
+            state.TreatmentCycleSettings.PromptText = "客服将根据您的情况给您联系，调整调理周期。";
+        }
+
+        if (state.TreatmentCycleSettings.UpdatedAt == default)
+        {
+            state.TreatmentCycleSettings.UpdatedAt = DateTime.UtcNow;
+        }
+
+        if (state.TreatmentCycleOptions.Count == 0)
+        {
+            var now = DateTime.UtcNow;
+            state.TreatmentCycleOptions =
+            [
+                new() { Id = "cycle-option-10", Days = 10, Label = "尝试体验装", SortOrder = 1, Active = true, UpdatedAt = now },
+                new() { Id = "cycle-option-20", Days = 20, Label = "精准调理周期", SortOrder = 2, Active = true, UpdatedAt = now },
+                new() { Id = "cycle-option-30", Days = 30, Label = "慢性调理大周期", SortOrder = 3, Active = true, UpdatedAt = now }
+            ];
+        }
+
+        if (!state.TreatmentCycleOptions.Any(item => item.Active && item.Days == state.TreatmentCycleSettings.DefaultDays))
+        {
+            state.TreatmentCycleSettings.DefaultDays = state.TreatmentCycleOptions
+                .Where(item => item.Active)
+                .OrderBy(item => item.SortOrder)
+                .ThenBy(item => item.Days)
+                .Select(item => item.Days)
+                .FirstOrDefault(20);
+        }
+    }
+
+    private static void EnsureMallBulkDiscountSettingsDefaults(PlatformState state)
+    {
+        state.MallBulkDiscountSettings ??= new MallBulkDiscountSettings();
+        if (state.MallBulkDiscountSettings.UpdatedAt == default)
+        {
+            state.MallBulkDiscountSettings.UpdatedAt = DateTime.UtcNow;
+        }
+
+        if (state.MallBulkDiscountOptions.Count == 0)
+        {
+            state.MallBulkDiscountOptions = DefaultMallBulkDiscountOptions();
+        }
+        else
+        {
+            state.MallBulkDiscountOptions = state.MallBulkDiscountOptions
+                .Where(item => item.PackageSize > 0)
+                .GroupBy(item => item.PackageSize)
+                .Select(group => group.OrderBy(item => item.SortOrder).First())
+                .OrderBy(item => item.SortOrder <= 0 ? 999 : item.SortOrder)
+                .ThenBy(item => item.PackageSize)
+                .ToList();
+        }
+
+        if (!state.MallBulkDiscountOptions.Any(item => item.Active))
+        {
+            var first = state.MallBulkDiscountOptions.OrderBy(item => item.SortOrder).FirstOrDefault();
+            if (first is not null)
+            {
+                first.Active = true;
+            }
+        }
+    }
+
+    private static void EnsureTeaAddonGiftSettingsDefaults(PlatformState state)
+    {
+        state.TeaAddonGiftSettings ??= new TeaAddonGiftSettings();
+        if (state.TeaAddonGiftSettings.UpdatedAt == default)
+        {
+            state.TeaAddonGiftSettings.UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
+    private static List<MallBulkDiscountOption> DefaultMallBulkDiscountOptions()
+    {
+        var now = DateTime.UtcNow;
+        return
+        [
+            new() { Id = "mall-bulk-1", PackageSize = 1, Label = "1份装", DiscountRate = 98m, SortOrder = 1, Active = true, Recommended = false, UpdatedAt = now },
+            new() { Id = "mall-bulk-3", PackageSize = 3, Label = "3份装", DiscountRate = 92m, SortOrder = 2, Active = true, Recommended = false, UpdatedAt = now },
+            new() { Id = "mall-bulk-5", PackageSize = 5, Label = "5份装", DiscountRate = 88m, SortOrder = 3, Active = true, Recommended = true, UpdatedAt = now }
+        ];
+    }
+
+    private static void EnsureFoodMedicineMaterialDefaults(PlatformState state)
+    {
+        if (state.FoodMedicineMaterials.Count == 0)
+        {
+            state.FoodMedicineMaterials = FoodMedicineMaterialSeedData.BuildMaterials();
+        }
+
+        if (state.FoodMedicineMaterialTags.Count == 0)
+        {
+            state.FoodMedicineMaterialTags = FoodMedicineMaterialSeedData.BuildTags();
+        }
+
+        var activeMaterialIds = state.FoodMedicineMaterials
+            .Select(item => item.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        state.FoodMedicineMaterialTags = state.FoodMedicineMaterialTags
+            .Where(item => activeMaterialIds.Contains(item.MaterialId) && !string.IsNullOrWhiteSpace(item.Tag))
+            .GroupBy(item => $"{item.MaterialId}::{item.Tag}", StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToList();
+
+        foreach (var material in state.FoodMedicineMaterials)
+        {
+            material.AliasNames ??= string.Empty;
+            material.ImageUrl = string.IsNullOrWhiteSpace(material.ImageUrl)
+                ? $"/assets/food-medicine-materials/{material.Id}.png"
+                : material.ImageUrl;
+            material.NatureFlavor ??= string.Empty;
+            material.NotForMedicalClaim = string.IsNullOrWhiteSpace(material.NotForMedicalClaim)
+                ? "本信息仅作食疗科普，不替代诊疗建议"
+                : material.NotForMedicalClaim;
+            if (material.UpdatedAt == default)
+            {
+                material.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+    }
+
+    private static void EnsureMemberHomeSettingsDefaults(PlatformState state)
+    {
+        state.MemberHomeSettings ??= new MemberHomeSettings();
+        if (string.IsNullOrWhiteSpace(state.MemberHomeSettings.BackgroundImageUrl))
+        {
+            state.MemberHomeSettings.BackgroundImageUrl = "/assets/member-home-bg.svg";
+        }
+
+        state.MemberHomeSettings.BrandLogoImageUrl ??= "";
+
+        if (string.IsNullOrWhiteSpace(state.MemberHomeSettings.BrandName))
+        {
+            state.MemberHomeSettings.BrandName = "一方食养馆";
+        }
+
+        if (string.IsNullOrWhiteSpace(state.MemberHomeSettings.BrandDescription))
+        {
+            state.MemberHomeSettings.BrandDescription = "一人一方 · 药膳食养会员制";
+        }
+
+        if (state.MemberHomeSettings.UpdatedAt == default)
+        {
+            state.MemberHomeSettings.UpdatedAt = DateTime.UtcNow;
+        }
+    }
 
     private static void EnsureMembershipDefaults(PlatformState state)
     {
@@ -4231,6 +5416,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         {
             child.Description ??= string.Empty;
             child.TongueImageUrl ??= string.Empty;
+            child.LogoImageUrl ??= string.Empty;
             child.TongueDescription ??= string.Empty;
             child.CommonSymptoms ??= [];
             child.ExtraSymptoms ??= [];
@@ -4263,6 +5449,24 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         state.TherapyDiaryAttachments ??= [];
         state.TherapyDiaryComments ??= [];
         state.CustomerFeedbacks ??= [];
+        state.CustomerFeedbackMedia ??= [];
+        state.WellnessClassArticles ??= [];
+        foreach (var article in state.WellnessClassArticles)
+        {
+            article.Title ??= string.Empty;
+            article.Summary ??= string.Empty;
+            article.CoverImageUrl ??= string.Empty;
+            article.VideoUrl ??= string.Empty;
+            article.ContentHtml ??= string.Empty;
+            article.PrimaryCategoryId ??= string.Empty;
+            article.SecondaryCategoryId ??= string.Empty;
+            article.RelatedSolutionIds ??= [];
+            article.AuthorName ??= string.Empty;
+            article.Tags ??= [];
+            article.PublishedAt = article.PublishedAt == default ? DateTime.UtcNow : article.PublishedAt;
+            article.CreatedAt = article.CreatedAt == default ? article.PublishedAt : article.CreatedAt;
+            article.UpdatedAt = article.UpdatedAt == default ? article.CreatedAt : article.UpdatedAt;
+        }
         foreach (var feedback in state.CustomerFeedbacks)
         {
             feedback.CommonSymptomIds ??= [];
@@ -4275,8 +5479,6 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             feedback.Summary ??= string.Empty;
             feedback.Content ??= string.Empty;
             feedback.EffectTags ??= string.Empty;
-            feedback.CoverImageUrl ??= string.Empty;
-            feedback.VideoUrl ??= string.Empty;
             feedback.CreatedAt = feedback.CreatedAt == default ? DateTime.UtcNow : feedback.CreatedAt;
             feedback.UpdatedAt = feedback.UpdatedAt == default ? feedback.CreatedAt : feedback.UpdatedAt;
         }
@@ -4684,6 +5886,42 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         "city_agent" => "城市代理商",
         _ => "普通用户"
     };
+
+    private static void NormalizePlanItemPricing(PlanItem item)
+    {
+        if (item.Days <= 0)
+        {
+            item.OriginalUnitPrice = decimal.Round(item.OriginalUnitPrice, 2);
+            item.UnitPrice = decimal.Round(item.UnitPrice, 2);
+            item.DiscountAmount = decimal.Round(Math.Max(0m, item.DiscountAmount), 2);
+            item.Subtotal = decimal.Round(Math.Max(0m, item.Subtotal), 2);
+            return;
+        }
+
+        var subtotal = decimal.Round(Math.Max(0m, item.Subtotal), 2);
+        var discountAmount = decimal.Round(Math.Max(0m, item.DiscountAmount), 2);
+        var originalAmount = decimal.Round(subtotal + discountAmount, 2);
+        if (originalAmount <= 0m)
+        {
+            return;
+        }
+
+        var days = Math.Max(1, item.Days);
+        var quantity = Math.Max(1, item.Quantity);
+        var aggregateDailySubtotal = decimal.Round(item.UnitPrice * days, 2);
+        var denominator = Math.Abs(aggregateDailySubtotal - subtotal) <= 0.2m
+            ? days
+            : checked(quantity * days);
+
+        item.OriginalUnitPrice = decimal.Round(originalAmount / denominator, 2);
+        item.UnitPrice = decimal.Round(subtotal / denominator, 2);
+        item.DiscountAmount = discountAmount;
+        item.Subtotal = subtotal;
+        item.DiscountRate = item.OriginalUnitPrice > 0m
+            ? decimal.Round(item.UnitPrice / item.OriginalUnitPrice * 100m, 2)
+            : 100m;
+    }
+
     private static string ResolveProductCategoryKey(string line)
     {
         if (line.Contains("滋补", StringComparison.OrdinalIgnoreCase))
@@ -4704,6 +5942,84 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
 
     private static DateTime? GetNullableDateTime(SqlDataReader reader, int ordinal)
         => reader.IsDBNull(ordinal) ? null : reader.GetDateTime(ordinal);
+
+    private static async Task PreserveCredentialFieldsAsync(SqlConnection connection, SqlTransaction transaction, PlatformState state)
+    {
+        var memberPasswords = await LoadCredentialMapAsync(connection, transaction, "dbo.Members");
+        foreach (var member in state.Members)
+        {
+            if (string.IsNullOrWhiteSpace(member.Password) &&
+                memberPasswords.TryGetValue(member.Id, out var password) &&
+                !string.IsNullOrWhiteSpace(password))
+            {
+                member.Password = password;
+            }
+        }
+
+        var consultantPasswords = await LoadCredentialMapAsync(connection, transaction, "dbo.Consultants");
+        foreach (var consultant in state.Consultants)
+        {
+            if (string.IsNullOrWhiteSpace(consultant.Password) &&
+                consultantPasswords.TryGetValue(consultant.Id, out var password) &&
+                !string.IsNullOrWhiteSpace(password))
+            {
+                consultant.Password = password;
+            }
+        }
+
+        var adminPasswords = await LoadCredentialMapAsync(connection, transaction, "dbo.AdminUsers");
+        foreach (var admin in state.Admins)
+        {
+            if (string.IsNullOrWhiteSpace(admin.Password) &&
+                adminPasswords.TryGetValue(admin.Id, out var password) &&
+                !string.IsNullOrWhiteSpace(password))
+            {
+                admin.Password = password;
+            }
+        }
+
+        EnsureCredentialFieldsPresent(state);
+    }
+
+    private static async Task<Dictionary<string, string>> LoadCredentialMapAsync(
+        SqlConnection connection,
+        SqlTransaction transaction,
+        string tableName)
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT Id, [Password] FROM {tableName}";
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            values[reader.GetString(0)] = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
+        }
+
+        return values;
+    }
+
+    private static void EnsureCredentialFieldsPresent(PlatformState state)
+    {
+        var emptyMember = state.Members.FirstOrDefault(item => string.IsNullOrWhiteSpace(item.Password));
+        if (emptyMember is not null)
+        {
+            throw new InvalidOperationException($"会员 {emptyMember.Id} 的密码为空，已拒绝保存以避免覆盖数据库密码。");
+        }
+
+        var emptyConsultant = state.Consultants.FirstOrDefault(item => string.IsNullOrWhiteSpace(item.Password));
+        if (emptyConsultant is not null)
+        {
+            throw new InvalidOperationException($"顾问 {emptyConsultant.Id} 的密码为空，已拒绝保存以避免覆盖数据库密码。");
+        }
+
+        var emptyAdmin = state.Admins.FirstOrDefault(item => string.IsNullOrWhiteSpace(item.Password));
+        if (emptyAdmin is not null)
+        {
+            throw new InvalidOperationException($"管理员 {emptyAdmin.Id} 的密码为空，已拒绝保存以避免覆盖数据库密码。");
+        }
+    }
 
     private async Task SyncNormalizedTablesAsync(SqlConnection connection, SqlTransaction transaction, PlatformState state)
     {
@@ -4780,6 +6096,109 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             }
         }
 
+        foreach (var section in state.HomeCategorySections.OrderBy(item => item.SortOrder).ThenBy(item => item.Id))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.HomeCategorySections (Id, Code, Title, Subtitle, MoreLabel, RouteType, SortOrder, Active, CreatedAt, UpdatedAt)
+                VALUES (@Id, @Code, @Title, @Subtitle, @MoreLabel, @RouteType, @SortOrder, @Active, @CreatedAt, @UpdatedAt)
+                """, [
+                Parameter("@Id", section.Id),
+                Parameter("@Code", section.Code),
+                Parameter("@Title", section.Title),
+                Parameter("@Subtitle", section.Subtitle ?? string.Empty),
+                Parameter("@MoreLabel", string.IsNullOrWhiteSpace(section.MoreLabel) ? "查看更多" : section.MoreLabel),
+                Parameter("@RouteType", string.IsNullOrWhiteSpace(section.RouteType) ? "search" : section.RouteType),
+                Parameter("@SortOrder", section.SortOrder),
+                Parameter("@Active", section.Active),
+                Parameter("@CreatedAt", section.CreatedAt == default ? DateTime.UtcNow : section.CreatedAt),
+                Parameter("@UpdatedAt", section.UpdatedAt == default ? DateTime.UtcNow : section.UpdatedAt)
+            ]);
+        }
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO dbo.MemberHomeSettings (Id, BackgroundImageUrl, BrandLogoImageUrl, BrandName, BrandDescription, UpdatedAt)
+            VALUES (1, @BackgroundImageUrl, @BrandLogoImageUrl, @BrandName, @BrandDescription, @UpdatedAt)
+            """, [
+            Parameter("@BackgroundImageUrl", state.MemberHomeSettings.BackgroundImageUrl),
+            Parameter("@BrandLogoImageUrl", state.MemberHomeSettings.BrandLogoImageUrl),
+            Parameter("@BrandName", state.MemberHomeSettings.BrandName),
+            Parameter("@BrandDescription", state.MemberHomeSettings.BrandDescription),
+            Parameter("@UpdatedAt", state.MemberHomeSettings.UpdatedAt)
+        ]);
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO dbo.ConsultationSettings (Id, LiveVideoEnabled, OnlineChatWelcomeMessage, UpdatedAt)
+            VALUES (1, @LiveVideoEnabled, @OnlineChatWelcomeMessage, @UpdatedAt)
+            """, [
+            Parameter("@LiveVideoEnabled", state.ConsultationSettings.LiveVideoEnabled),
+            Parameter("@OnlineChatWelcomeMessage", state.ConsultationSettings.OnlineChatWelcomeMessage ?? string.Empty),
+            Parameter("@UpdatedAt", state.ConsultationSettings.UpdatedAt)
+        ]);
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO dbo.PaymentSettings (Id, WalletPaymentEnabled, UpdatedAt)
+            VALUES (1, @WalletPaymentEnabled, @UpdatedAt)
+            """, [
+            Parameter("@WalletPaymentEnabled", state.PaymentSettings.WalletPaymentEnabled),
+            Parameter("@UpdatedAt", state.PaymentSettings.UpdatedAt)
+        ]);
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO dbo.TreatmentCycleSettings (Id, DefaultDays, PromptText, UpdatedAt)
+            VALUES (1, @DefaultDays, @PromptText, @UpdatedAt)
+            """, [
+            Parameter("@DefaultDays", state.TreatmentCycleSettings.DefaultDays),
+            Parameter("@PromptText", state.TreatmentCycleSettings.PromptText),
+            Parameter("@UpdatedAt", state.TreatmentCycleSettings.UpdatedAt)
+        ]);
+
+        foreach (var option in state.TreatmentCycleOptions.OrderBy(item => item.SortOrder).ThenBy(item => item.Days))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.TreatmentCycleOptions (Id, Days, Label, SortOrder, Active, UpdatedAt)
+                VALUES (@Id, @Days, @Label, @SortOrder, @Active, @UpdatedAt)
+                """, [
+                Parameter("@Id", option.Id),
+                Parameter("@Days", option.Days),
+                Parameter("@Label", option.Label),
+                Parameter("@SortOrder", option.SortOrder),
+                Parameter("@Active", option.Active),
+                Parameter("@UpdatedAt", option.UpdatedAt)
+            ]);
+        }
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO dbo.MallBulkDiscountSettings (Id, UpdatedAt)
+            VALUES (1, @UpdatedAt)
+            """, [
+            Parameter("@UpdatedAt", state.MallBulkDiscountSettings.UpdatedAt)
+        ]);
+
+        foreach (var option in state.MallBulkDiscountOptions.OrderBy(item => item.SortOrder).ThenBy(item => item.PackageSize))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.MallBulkDiscountOptions (Id, PackageSize, Label, DiscountRate, SortOrder, Active, Recommended, UpdatedAt)
+                VALUES (@Id, @PackageSize, @Label, @DiscountRate, @SortOrder, @Active, @Recommended, @UpdatedAt)
+                """, [
+                Parameter("@Id", option.Id),
+                Parameter("@PackageSize", option.PackageSize),
+                Parameter("@Label", option.Label),
+                Parameter("@DiscountRate", option.DiscountRate),
+                Parameter("@SortOrder", option.SortOrder),
+                Parameter("@Active", option.Active),
+                Parameter("@Recommended", option.Recommended),
+                Parameter("@UpdatedAt", option.UpdatedAt)
+            ]);
+        }
+
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO dbo.TeaAddonGiftSettings (Id, GlobalFreeEnabled, UpdatedAt)
+            VALUES (1, @GlobalFreeEnabled, @UpdatedAt)
+            """, [
+            Parameter("@GlobalFreeEnabled", state.TeaAddonGiftSettings.GlobalFreeEnabled),
+            Parameter("@UpdatedAt", state.TeaAddonGiftSettings.UpdatedAt)
+        ]);
+
         await ExecuteAsync(connection, transaction, """
             INSERT INTO dbo.PromotionSettings (Id, PromoterCommissionRate, CityAgentCommissionRate, InvitePointsReward, SettlementDelayDays, UpdatedAt)
             VALUES (1, @PromoterCommissionRate, @CityAgentCommissionRate, @InvitePointsReward, @SettlementDelayDays, @UpdatedAt)
@@ -4802,6 +6221,53 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 Parameter("@SortOrder", keyword.SortOrder),
                 Parameter("@Active", keyword.Active),
                 Parameter("@UpdatedAt", keyword.UpdatedAt)
+            ]);
+        }
+
+        foreach (var material in state.FoodMedicineMaterials.OrderBy(item => item.SortOrder).ThenBy(item => item.Name))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.FoodMedicineMaterials (
+                    Id, Name, AliasNames, OfficialSourceBatch, Category, NatureFlavor,
+                    TraditionalDirection, PlainEffectSummary, SuitableFor, UsageSuggestion,
+                    Cautions, NotForMedicalClaim, SortOrder, Active, UpdatedAt, ImageUrl)
+                VALUES (
+                    @Id, @Name, @AliasNames, @OfficialSourceBatch, @Category, @NatureFlavor,
+                    @TraditionalDirection, @PlainEffectSummary, @SuitableFor, @UsageSuggestion,
+                    @Cautions, @NotForMedicalClaim, @SortOrder, @Active, @UpdatedAt, @ImageUrl)
+                """, [
+                Parameter("@Id", material.Id),
+                Parameter("@Name", material.Name),
+                Parameter("@AliasNames", material.AliasNames ?? string.Empty),
+                Parameter("@OfficialSourceBatch", material.OfficialSourceBatch),
+                Parameter("@Category", material.Category),
+                Parameter("@NatureFlavor", material.NatureFlavor ?? string.Empty),
+                Parameter("@TraditionalDirection", material.TraditionalDirection),
+                Parameter("@PlainEffectSummary", material.PlainEffectSummary),
+                Parameter("@SuitableFor", material.SuitableFor),
+                Parameter("@UsageSuggestion", material.UsageSuggestion),
+                Parameter("@Cautions", material.Cautions),
+                Parameter("@NotForMedicalClaim", material.NotForMedicalClaim),
+                Parameter("@SortOrder", material.SortOrder),
+                Parameter("@Active", material.Active),
+                Parameter("@UpdatedAt", material.UpdatedAt),
+                Parameter("@ImageUrl", material.ImageUrl ?? string.Empty)
+            ]);
+        }
+
+        var validMaterialIds = state.FoodMedicineMaterials.Select(item => item.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in state.FoodMedicineMaterialTags
+                     .Where(item => validMaterialIds.Contains(item.MaterialId) && !string.IsNullOrWhiteSpace(item.Tag))
+                     .DistinctBy(item => $"{item.MaterialId}::{item.Tag}", StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(item => item.MaterialId)
+                     .ThenBy(item => item.Tag))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.FoodMedicineMaterialTags (MaterialId, Tag)
+                VALUES (@MaterialId, @Tag)
+                """, [
+                Parameter("@MaterialId", tag.MaterialId),
+                Parameter("@Tag", tag.Tag)
             ]);
         }
 
@@ -4834,11 +6300,38 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             ]);
         }
 
+        foreach (var constitution in state.ConstitutionTypes.OrderBy(item => item.SortOrder).ThenBy(item => item.Id))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.ConstitutionTypes (
+                    Id, Code, Name, NickName, CoreFeatures, ExternalSigns, CommonProblems,
+                    UserFriendlySummary, SortOrder, Active, CreatedAt, UpdatedAt
+                )
+                VALUES (
+                    @Id, @Code, @Name, @NickName, @CoreFeatures, @ExternalSigns, @CommonProblems,
+                    @UserFriendlySummary, @SortOrder, @Active, @CreatedAt, @UpdatedAt
+                )
+                """, [
+                Parameter("@Id", constitution.Id),
+                Parameter("@Code", constitution.Code),
+                Parameter("@Name", constitution.Name),
+                Parameter("@NickName", constitution.NickName ?? string.Empty),
+                Parameter("@CoreFeatures", constitution.CoreFeatures ?? string.Empty),
+                Parameter("@ExternalSigns", constitution.ExternalSigns ?? string.Empty),
+                Parameter("@CommonProblems", constitution.CommonProblems ?? string.Empty),
+                Parameter("@UserFriendlySummary", constitution.UserFriendlySummary ?? string.Empty),
+                Parameter("@SortOrder", constitution.SortOrder),
+                Parameter("@Active", constitution.Active),
+                Parameter("@CreatedAt", constitution.CreatedAt == default ? DateTime.UtcNow : constitution.CreatedAt),
+                Parameter("@UpdatedAt", constitution.UpdatedAt == default ? DateTime.UtcNow : constitution.UpdatedAt)
+            ]);
+        }
+
         foreach (var category in state.Categories)
         {
             await ExecuteAsync(connection, transaction, """
-                INSERT INTO dbo.SyndromeCategories (Id, Name, SortOrder, Description, LogoImageUrl, HomeGroup, FunctionDescriptionEnabled, FunctionDescriptionHtml, Active)
-                VALUES (@Id, @Name, @SortOrder, @Description, @LogoImageUrl, @HomeGroup, @FunctionDescriptionEnabled, @FunctionDescriptionHtml, @Active)
+                INSERT INTO dbo.SyndromeCategories (Id, Name, SortOrder, Description, LogoImageUrl, HomeGroup, HomeSectionId, FunctionDescriptionEnabled, FunctionDescriptionHtml, Active)
+                VALUES (@Id, @Name, @SortOrder, @Description, @LogoImageUrl, @HomeGroup, @HomeSectionId, @FunctionDescriptionEnabled, @FunctionDescriptionHtml, @Active)
                 """, [
                 Parameter("@Id", category.Id),
                 Parameter("@Name", category.Name),
@@ -4846,6 +6339,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 Parameter("@Description", category.Description ?? string.Empty),
                 Parameter("@LogoImageUrl", category.LogoImageUrl ?? string.Empty),
                 Parameter("@HomeGroup", string.IsNullOrWhiteSpace(category.HomeGroup) ? "common_disease" : category.HomeGroup),
+                Parameter("@HomeSectionId", string.IsNullOrWhiteSpace(category.HomeSectionId) ? "home-section-common" : category.HomeSectionId),
                 Parameter("@FunctionDescriptionEnabled", category.FunctionDescriptionEnabled),
                 Parameter("@FunctionDescriptionHtml", category.FunctionDescriptionHtml ?? string.Empty),
                 Parameter("@Active", category.Active)
@@ -4854,31 +6348,34 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             foreach (var child in category.Children)
             {
                 await ExecuteAsync(connection, transaction, """
-                    INSERT INTO dbo.SyndromeChildCategories (Id, CategoryId, Name, SortOrder, Description, TongueImageUrl, TongueDescription, Active)
-                    VALUES (@Id, @CategoryId, @Name, @SortOrder, @Description, @TongueImageUrl, @TongueDescription, @Active)
+                    INSERT INTO dbo.SyndromeChildCategories (Id, CategoryId, Name, SortOrder, Description, LogoImageUrl, TongueImageUrl, TongueDescription, TongueImageIsUniqueDiagnosis, Active)
+                    VALUES (@Id, @CategoryId, @Name, @SortOrder, @Description, @LogoImageUrl, @TongueImageUrl, @TongueDescription, @TongueImageIsUniqueDiagnosis, @Active)
                     """, [
                     Parameter("@Id", child.Id),
                     Parameter("@CategoryId", category.Id),
                     Parameter("@Name", child.Name),
                     Parameter("@SortOrder", child.SortOrder),
                     Parameter("@Description", child.Description ?? string.Empty),
+                    Parameter("@LogoImageUrl", child.LogoImageUrl ?? string.Empty),
                     Parameter("@TongueImageUrl", child.TongueImageUrl ?? string.Empty),
                     Parameter("@TongueDescription", child.TongueDescription ?? string.Empty),
+                    Parameter("@TongueImageIsUniqueDiagnosis", child.TongueImageIsUniqueDiagnosis),
                     Parameter("@Active", child.Active)
                 ]);
 
                 foreach (var commonSymptom in child.CommonSymptoms.OrderBy(item => item.SortOrder).ThenBy(item => item.Id))
                 {
                     await ExecuteAsync(connection, transaction, """
-                        INSERT INTO dbo.CommonSymptoms (Id, SecondaryCategoryId, Name, Active, SortOrder, Remark)
-                        VALUES (@Id, @SecondaryCategoryId, @Name, @Active, @SortOrder, @Remark)
+                        INSERT INTO dbo.CommonSymptoms (Id, SecondaryCategoryId, Name, Active, SortOrder, Remark, IsUniqueDiagnosis)
+                        VALUES (@Id, @SecondaryCategoryId, @Name, @Active, @SortOrder, @Remark, @IsUniqueDiagnosis)
                         """, [
                         Parameter("@Id", commonSymptom.Id),
                         Parameter("@SecondaryCategoryId", child.Id),
                         Parameter("@Name", commonSymptom.Name),
                         Parameter("@Active", commonSymptom.Active),
                         Parameter("@SortOrder", commonSymptom.SortOrder),
-                        Parameter("@Remark", commonSymptom.Remark)
+                        Parameter("@Remark", commonSymptom.Remark),
+                        Parameter("@IsUniqueDiagnosis", commonSymptom.IsUniqueDiagnosis)
                     ]);
                 }
 
@@ -4904,11 +6401,11 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             await ExecuteAsync(connection, transaction, """
                 INSERT INTO dbo.CustomerFeedbacks (
                     Id, PrimaryCategoryId, SecondaryCategoryId, AnonymousName, AgeRange, DirectionText, CycleText,
-                    Title, Summary, Content, EffectTags, CoverImageUrl, VideoUrl, SortOrder, Featured, Active, CreatedAt, UpdatedAt
+                    StartTreatmentAt, Title, Summary, Content, EffectTags, SortOrder, Featured, Active, CreatedAt, UpdatedAt
                 )
                 VALUES (
                     @Id, @PrimaryCategoryId, @SecondaryCategoryId, @AnonymousName, @AgeRange, @DirectionText, @CycleText,
-                    @Title, @Summary, @Content, @EffectTags, @CoverImageUrl, @VideoUrl, @SortOrder, @Featured, @Active, @CreatedAt, @UpdatedAt
+                    @StartTreatmentAt, @Title, @Summary, @Content, @EffectTags, @SortOrder, @Featured, @Active, @CreatedAt, @UpdatedAt
                 )
                 """, [
                 Parameter("@Id", feedback.Id),
@@ -4918,12 +6415,11 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 Parameter("@AgeRange", feedback.AgeRange ?? string.Empty),
                 Parameter("@DirectionText", feedback.DirectionText ?? string.Empty),
                 Parameter("@CycleText", feedback.CycleText ?? string.Empty),
+                Parameter("@StartTreatmentAt", feedback.StartTreatmentAt),
                 Parameter("@Title", feedback.Title),
                 Parameter("@Summary", feedback.Summary ?? string.Empty),
                 Parameter("@Content", feedback.Content),
                 Parameter("@EffectTags", feedback.EffectTags ?? string.Empty),
-                Parameter("@CoverImageUrl", feedback.CoverImageUrl ?? string.Empty),
-                Parameter("@VideoUrl", feedback.VideoUrl ?? string.Empty),
                 Parameter("@SortOrder", feedback.SortOrder),
                 Parameter("@Featured", feedback.Featured),
                 Parameter("@Active", feedback.Active),
@@ -4959,22 +6455,39 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             }
         }
 
+        foreach (var media in state.CustomerFeedbackMedia.OrderBy(item => item.FeedbackId).ThenBy(item => item.SortOrder).ThenBy(item => item.CreatedAt))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.CustomerFeedbackMedia (Id, FeedbackId, MediaType, MediaStage, StorageUrl, SortOrder, CreatedAt)
+                VALUES (@Id, @FeedbackId, @MediaType, @MediaStage, @StorageUrl, @SortOrder, @CreatedAt)
+                """, [
+                Parameter("@Id", media.Id),
+                Parameter("@FeedbackId", media.FeedbackId),
+                Parameter("@MediaType", media.MediaType),
+                Parameter("@MediaStage", string.IsNullOrWhiteSpace(media.MediaStage) ? "before" : media.MediaStage),
+                Parameter("@StorageUrl", media.StorageUrl),
+                Parameter("@SortOrder", media.SortOrder),
+                Parameter("@CreatedAt", media.CreatedAt == default ? DateTime.UtcNow : media.CreatedAt)
+            ]);
+        }
+
         foreach (var product in state.Products)
         {
             await ExecuteAsync(connection, transaction, """
                 INSERT INTO dbo.Products (
-                    Id, Sku, Name, [Line], Price, BaseSalesCount, SortOrder, PrimaryCategoryId, SecondaryCategoryId, SuitableFor, Contraindications,
+                    Id, Sku, ProductNumber, Name, [Line], Price, BaseSalesCount, SortOrder, PrimaryCategoryId, SecondaryCategoryId, SuitableFor, Contraindications,
                     HomeRecommended, HomeRecommendSortOrder, HomeRecommendBadge, HomeRecommendText,
-                    Active, CreatedAt
+                    TeaAddonGiftEnabled, Active, CreatedAt
                 )
                 VALUES (
-                    @Id, @Sku, @Name, @Line, @Price, @BaseSalesCount, @SortOrder, @PrimaryCategoryId, @SecondaryCategoryId, @SuitableFor, @Contraindications,
+                    @Id, @Sku, @ProductNumber, @Name, @Line, @Price, @BaseSalesCount, @SortOrder, @PrimaryCategoryId, @SecondaryCategoryId, @SuitableFor, @Contraindications,
                     @HomeRecommended, @HomeRecommendSortOrder, @HomeRecommendBadge, @HomeRecommendText,
-                    @Active, @CreatedAt
+                    @TeaAddonGiftEnabled, @Active, @CreatedAt
                 )
                 """, [
                 Parameter("@Id", product.Id),
                 Parameter("@Sku", product.Sku),
+                Parameter("@ProductNumber", product.ProductNumber),
                 Parameter("@Name", product.Name),
                 Parameter("@Line", product.Line),
                 Parameter("@Price", product.Price),
@@ -4988,6 +6501,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                 Parameter("@HomeRecommendSortOrder", product.HomeRecommendSortOrder),
                 Parameter("@HomeRecommendBadge", product.HomeRecommendBadge),
                 Parameter("@HomeRecommendText", product.HomeRecommendText),
+                Parameter("@TeaAddonGiftEnabled", product.TeaAddonGiftEnabled),
                 Parameter("@Active", product.Active),
                 Parameter("@CreatedAt", product.CreatedAt)
             ]);
@@ -5013,6 +6527,87 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     Parameter("@ExtraSymptomId", extraSymptomId)
                 ]);
             }
+
+            foreach (var ingredient in product.Ingredients.OrderBy(item => item.SortOrder).ThenBy(item => item.Id))
+            {
+                await ExecuteAsync(connection, transaction, """
+                    INSERT INTO dbo.ProductFoodMedicineIngredients (
+                        Id, ProductId, MaterialId, AmountGrams, SortOrder, CreatedAt, UpdatedAt
+                    )
+                    VALUES (
+                        @Id, @ProductId, @MaterialId, @AmountGrams, @SortOrder, @CreatedAt, @UpdatedAt
+                    )
+                    """, [
+                    Parameter("@Id", ingredient.Id),
+                    Parameter("@ProductId", product.Id),
+                    Parameter("@MaterialId", ingredient.MaterialId),
+                    Parameter("@AmountGrams", ingredient.AmountGrams),
+                    Parameter("@SortOrder", ingredient.SortOrder),
+                    Parameter("@CreatedAt", ingredient.CreatedAt == default ? DateTime.UtcNow : ingredient.CreatedAt),
+                    Parameter("@UpdatedAt", ingredient.UpdatedAt == default ? DateTime.UtcNow : ingredient.UpdatedAt)
+                ]);
+            }
+        }
+
+        foreach (var solution in state.TeaTreatmentSolutions
+                     .OrderBy(item => item.SecondaryCategoryId)
+                     .ThenBy(item => item.SortOrder)
+                     .ThenBy(item => item.CreatedAt)
+                     .ThenBy(item => item.Id))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.TeaTreatmentSolutions (
+                    Id, SecondaryCategoryId, ProductId, ImageUrl, Name, [Description],
+                    Days, Price, Tags, SortOrder, Active, CreatedAt, UpdatedAt
+                )
+                VALUES (
+                    @Id, @SecondaryCategoryId, @ProductId, @ImageUrl, @Name, @Description,
+                    @Days, @Price, @Tags, @SortOrder, @Active, @CreatedAt, @UpdatedAt
+                )
+                """, [
+                Parameter("@Id", solution.Id),
+                Parameter("@SecondaryCategoryId", solution.SecondaryCategoryId),
+                Parameter("@ProductId", solution.ProductId),
+                Parameter("@ImageUrl", solution.ImageUrl ?? string.Empty),
+                Parameter("@Name", solution.Name),
+                Parameter("@Description", solution.Description ?? string.Empty),
+                Parameter("@Days", solution.Days),
+                Parameter("@Price", solution.Price),
+                Parameter("@Tags", string.Join('、', solution.Tags.Where(item => !string.IsNullOrWhiteSpace(item)))),
+                Parameter("@SortOrder", solution.SortOrder),
+                Parameter("@Active", solution.Active),
+                Parameter("@CreatedAt", solution.CreatedAt == default ? DateTime.UtcNow : solution.CreatedAt),
+                Parameter("@UpdatedAt", solution.UpdatedAt == default ? DateTime.UtcNow : solution.UpdatedAt)
+            ]);
+        }
+
+        foreach (var plan in state.SyndromeChildConstitutionPlans
+                     .OrderBy(item => item.SecondaryCategoryId)
+                     .ThenBy(item => item.SortOrder)
+                     .ThenBy(item => item.Id))
+        {
+            await ExecuteAsync(connection, transaction, """
+                INSERT INTO dbo.SyndromeChildConstitutionPlans (
+                    Id, SecondaryCategoryId, ConstitutionTypeId, ConstitutionPatternName, MainFeatures,
+                    TeaTherapyPrinciple, TeaTreatmentSolutionId, SortOrder, Active, CreatedAt, UpdatedAt
+                )
+                VALUES (
+                    @Id, @SecondaryCategoryId, @ConstitutionTypeId, @ConstitutionPatternName, @MainFeatures,
+                    @TeaTherapyPrinciple, @TeaTreatmentSolutionId, @SortOrder, @Active, @CreatedAt, @UpdatedAt
+                )
+                """, [
+                Parameter("@Id", plan.Id),
+                Parameter("@SecondaryCategoryId", plan.SecondaryCategoryId),
+                Parameter("@ConstitutionTypeId", plan.ConstitutionTypeId),
+                Parameter("@ConstitutionPatternName", plan.ConstitutionPatternName ?? string.Empty),
+                Parameter("@MainFeatures", plan.MainFeatures ?? string.Empty),
+                Parameter("@TeaTherapyPrinciple", plan.TeaTherapyPrinciple ?? string.Empty),
+                Parameter("@TeaTreatmentSolutionId", string.IsNullOrWhiteSpace(plan.TeaTreatmentSolutionId) ? null : plan.TeaTreatmentSolutionId),
+                Parameter("@SortOrder", plan.SortOrder),
+                Parameter("@Active", plan.Active),
+                Parameter("@CreatedAt", plan.CreatedAt == default ? DateTime.UtcNow : plan.CreatedAt),
+                Parameter("@UpdatedAt", plan.UpdatedAt == default ? DateTime.UtcNow : plan.UpdatedAt)
+            ]);
         }
 
         foreach (var media in state.ProductMedia.OrderBy(item => item.ProductId).ThenBy(item => item.SortOrder).ThenBy(item => item.CreatedAt))
@@ -5140,10 +6735,12 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             {
                 await ExecuteAsync(connection, transaction, """
                     INSERT INTO dbo.PlanItems (
-                        PlanId, ProductId, ProductName, Sku, [Line], ProductRole, OriginalUnitPrice, UnitPrice, DiscountRate, Quantity, Days, DiscountAmount, Subtotal
+                        PlanId, ProductId, ProductName, Sku, [Line], ProductRole, OriginalUnitPrice, UnitPrice, DiscountRate,
+                        PackageSize, PackageCount, BulkDiscountRate, Quantity, Days, DiscountAmount, Subtotal
                     )
                     VALUES (
-                        @PlanId, @ProductId, @ProductName, @Sku, @Line, @ProductRole, @OriginalUnitPrice, @UnitPrice, @DiscountRate, @Quantity, @Days, @DiscountAmount, @Subtotal
+                        @PlanId, @ProductId, @ProductName, @Sku, @Line, @ProductRole, @OriginalUnitPrice, @UnitPrice, @DiscountRate,
+                        @PackageSize, @PackageCount, @BulkDiscountRate, @Quantity, @Days, @DiscountAmount, @Subtotal
                     )
                     """, [
                     Parameter("@PlanId", plan.Id),
@@ -5155,6 +6752,9 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
                     Parameter("@OriginalUnitPrice", item.OriginalUnitPrice),
                     Parameter("@UnitPrice", item.UnitPrice),
                     Parameter("@DiscountRate", item.DiscountRate),
+                    Parameter("@PackageSize", item.PackageSize <= 0 ? 1 : item.PackageSize),
+                    Parameter("@PackageCount", item.PackageCount <= 0 ? item.Quantity : item.PackageCount),
+                    Parameter("@BulkDiscountRate", item.BulkDiscountRate <= 0 ? 100m : item.BulkDiscountRate),
                     Parameter("@Quantity", item.Quantity),
                     Parameter("@Days", item.Days),
                     Parameter("@DiscountAmount", item.DiscountAmount),
@@ -5552,8 +7152,22 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             "dbo.WalletAccounts",
             "dbo.CommissionSettlements",
             "dbo.PromotionApplications",
+            "dbo.MemberHomeSettings",
+            "dbo.ConsultationSettings",
+            "dbo.PaymentSettings",
+            "dbo.TeaAddonGiftSettings",
+            "dbo.MallBulkDiscountOptions",
+            "dbo.MallBulkDiscountSettings",
+            "dbo.TreatmentCycleOptions",
+            "dbo.TreatmentCycleSettings",
             "dbo.PromotionSettings",
             "dbo.SearchHotKeywords",
+            "dbo.SyndromeChildConstitutionPlans",
+            "dbo.TeaTreatmentSolutions",
+            "dbo.ProductFoodMedicineIngredients",
+            "dbo.FoodMedicineMaterialTags",
+            "dbo.FoodMedicineMaterials",
+            "dbo.CustomerFeedbackMedia",
             "dbo.CustomerFeedbackSymptomLinks",
             "dbo.CustomerFeedbacks",
             "dbo.SessionChatAttachments",
@@ -5579,6 +7193,8 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
             "dbo.MembershipLevels",
             "dbo.SyndromeChildCategories",
             "dbo.SyndromeCategories",
+            "dbo.HomeCategorySections",
+            "dbo.ConstitutionTypes",
             "dbo.AdminUsers",
             "dbo.Consultants",
             "dbo.Members"
@@ -5592,6 +7208,16 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
 
     private static SqlParameter Parameter(string name, object? value)
         => new(name, value ?? DBNull.Value);
+
+    private static List<string> SplitDelimitedValues(string? value)
+        => string.IsNullOrWhiteSpace(value)
+            ? []
+            : value
+                .Split(['、', '，', ',', '|', '/', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(12)
+                .ToList();
 
     private sealed record RegionSelection(
         string ProvinceCode,
@@ -6223,6 +7849,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
     {
         string id;
         string sku;
+        string productNumber;
         string name;
         string line;
         decimal price;
@@ -6243,7 +7870,7 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
         {
             command.Transaction = transaction;
             command.CommandText = """
-                SELECT Id, Sku, Name, [Line], Price, BaseSalesCount, SortOrder, PrimaryCategoryId, SecondaryCategoryId, SuitableFor, Contraindications,
+                SELECT Id, Sku, ProductNumber, Name, [Line], Price, BaseSalesCount, SortOrder, PrimaryCategoryId, SecondaryCategoryId, SuitableFor, Contraindications,
                        HomeRecommended, HomeRecommendSortOrder, HomeRecommendBadge, HomeRecommendText,
                        Active, CreatedAt
                 FROM dbo.Products
@@ -6259,27 +7886,29 @@ public sealed class StateStore(IConfiguration configuration, IWebHostEnvironment
 
             id = reader.GetString(0);
             sku = reader.GetString(1);
-            name = reader.GetString(2);
-            line = reader.GetString(3);
-            price = reader.GetDecimal(4);
-            baseSalesCount = reader.GetInt32(5);
-            sortOrder = reader.GetInt32(6);
-            primaryCategoryId = reader.GetString(7);
-            secondaryCategoryId = reader.GetString(8);
-            suitableFor = reader.GetString(9);
-            contraindications = reader.GetString(10);
-            homeRecommended = reader.GetBoolean(11);
-            homeRecommendSortOrder = reader.GetInt32(12);
-            homeRecommendBadge = reader.GetString(13);
-            homeRecommendText = reader.GetString(14);
-            active = reader.GetBoolean(15);
-            createdAt = reader.GetDateTime(16);
+            productNumber = reader.GetString(2);
+            name = reader.GetString(3);
+            line = reader.GetString(4);
+            price = reader.GetDecimal(5);
+            baseSalesCount = reader.GetInt32(6);
+            sortOrder = reader.GetInt32(7);
+            primaryCategoryId = reader.GetString(8);
+            secondaryCategoryId = reader.GetString(9);
+            suitableFor = reader.GetString(10);
+            contraindications = reader.GetString(11);
+            homeRecommended = reader.GetBoolean(12);
+            homeRecommendSortOrder = reader.GetInt32(13);
+            homeRecommendBadge = reader.GetString(14);
+            homeRecommendText = reader.GetString(15);
+            active = reader.GetBoolean(16);
+            createdAt = reader.GetDateTime(17);
         }
 
         return new Product
         {
             Id = id,
             Sku = sku,
+            ProductNumber = productNumber,
             Name = name,
             Line = line,
             Price = price,

@@ -38,7 +38,6 @@ export default {
         <option value="女">女</option>
         <option value="男">男</option>
       </select>
-      <input v-model="registerForm.birthday" type="date" />
       <div class="region-select-grid">
         <select v-model="registerForm.provinceCode">
           <option value="">请选择省份</option>

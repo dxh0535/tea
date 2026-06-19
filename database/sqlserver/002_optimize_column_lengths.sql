@@ -10,7 +10,6 @@ SET QUOTED_IDENTIFIER ON;
     3. 检查通过后再 ALTER COLUMN。
 
     保留 NVARCHAR(MAX)：
-    - dbo.AppState.JsonContent：平台状态大 JSON。
     - dbo.SignalMessages.PayloadJson：WebRTC/信令 payload 可能超过 4000 字符。
 
     注意：

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TeaHealth.Api.Models;
 
 public sealed class PlatformState
@@ -7,6 +9,7 @@ public sealed class PlatformState
     public List<MembershipLevel> MembershipLevels { get; set; } = [];
     public List<Consultant> Consultants { get; set; } = [];
     public List<AdminUser> Admins { get; set; } = [];
+    public List<HomeCategorySection> HomeCategorySections { get; set; } = [];
     public List<SyndromeCategory> Categories { get; set; } = [];
     public List<Product> Products { get; set; } = [];
     public List<ConsultationSession> Sessions { get; set; } = [];
@@ -14,6 +17,18 @@ public sealed class PlatformState
     public List<TherapyPlan> TherapyPlans { get; set; } = [];
     public List<PaymentOrder> PaymentOrders { get; set; } = [];
     public List<FulfillmentOrder> FulfillmentOrders { get; set; } = [];
+    public MemberHomeSettings MemberHomeSettings { get; set; } = new();
+    public ConsultationSettings ConsultationSettings { get; set; } = new();
+    public PaymentSettings PaymentSettings { get; set; } = new();
+    public TreatmentCycleSettings TreatmentCycleSettings { get; set; } = new();
+    public List<TreatmentCycleOption> TreatmentCycleOptions { get; set; } = [];
+    public List<ConstitutionType> ConstitutionTypes { get; set; } = [];
+    public List<SyndromeChildConstitutionPlan> SyndromeChildConstitutionPlans { get; set; } = [];
+    public MallBulkDiscountSettings MallBulkDiscountSettings { get; set; } = new();
+    public List<MallBulkDiscountOption> MallBulkDiscountOptions { get; set; } = [];
+    public TeaAddonGiftSettings TeaAddonGiftSettings { get; set; } = new();
+    public List<TeaTreatmentSolution> TeaTreatmentSolutions { get; set; } = [];
+    public List<WellnessClassArticle> WellnessClassArticles { get; set; } = [];
     public PromotionSettings PromotionSettings { get; set; } = new();
     public List<PromotionApplication> PromotionApplications { get; set; } = [];
     public List<CommissionRecord> CommissionRecords { get; set; } = [];
@@ -31,6 +46,9 @@ public sealed class PlatformState
     public List<ActionLog> ActionLogs { get; set; } = [];
     public List<SearchHotKeyword> SearchHotKeywords { get; set; } = [];
     public List<CustomerFeedback> CustomerFeedbacks { get; set; } = [];
+    public List<CustomerFeedbackMedia> CustomerFeedbackMedia { get; set; } = [];
+    public List<FoodMedicineMaterial> FoodMedicineMaterials { get; set; } = [];
+    public List<FoodMedicineMaterialTag> FoodMedicineMaterialTags { get; set; } = [];
     public List<RegionProvince> RegionProvinces { get; set; } = [];
     public List<RegionCity> RegionCities { get; set; } = [];
     public List<RegionDistrict> RegionDistricts { get; set; } = [];
@@ -55,10 +73,17 @@ public sealed class MetaState
         ["walletAccount"] = 1,
         ["walletTransaction"] = 1,
         ["walletTransfer"] = 1,
+        ["product"] = 1,
         ["productMedia"] = 1,
         ["commonSymptom"] = 1,
         ["searchHotKeyword"] = 1,
         ["customerFeedback"] = 1,
+        ["customerFeedbackMedia"] = 1,
+        ["productIngredient"] = 1,
+        ["teaTreatmentSolution"] = 1,
+        ["wellnessClassArticle"] = 1,
+        ["treatmentCycleOption"] = 1,
+        ["mallBulkDiscountOption"] = 1,
         ["therapyDiaryPost"] = 1,
         ["therapyDiaryAttachment"] = 1,
         ["therapyDiaryComment"] = 1
@@ -70,6 +95,7 @@ public sealed class Member
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Phone { get; set; } = "";
+    [JsonIgnore]
     public string Password { get; set; } = "";
     public string Gender { get; set; } = "";
     public string Birthday { get; set; } = "";
@@ -149,6 +175,7 @@ public sealed class Consultant
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Account { get; set; } = "";
+    [JsonIgnore]
     public string Password { get; set; } = "";
     public string Role { get; set; } = "consultant";
     public string Status { get; set; } = "available";
@@ -159,6 +186,7 @@ public sealed class AdminUser
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Account { get; set; } = "";
+    [JsonIgnore]
     public string Password { get; set; } = "";
     public string Role { get; set; } = "admin";
 }
@@ -170,6 +198,7 @@ public sealed class SyndromeCategory
     public string Description { get; set; } = "";
     public string LogoImageUrl { get; set; } = "";
     public string HomeGroup { get; set; } = "common_disease";
+    public string HomeSectionId { get; set; } = "home-section-common";
     public bool FunctionDescriptionEnabled { get; set; }
     public string FunctionDescriptionHtml { get; set; } = "";
     public int SortOrder { get; set; }
@@ -177,17 +206,34 @@ public sealed class SyndromeCategory
     public List<SyndromeChildCategory> Children { get; set; } = [];
 }
 
+public sealed class HomeCategorySection
+{
+    public string Id { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Subtitle { get; set; } = "";
+    public string MoreLabel { get; set; } = "查看更多";
+    public string RouteType { get; set; } = "search";
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
 public sealed class SyndromeChildCategory
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
+    public string LogoImageUrl { get; set; } = "";
     public string TongueImageUrl { get; set; } = "";
     public string TongueDescription { get; set; } = "";
+    public bool TongueImageIsUniqueDiagnosis { get; set; }
     public int SortOrder { get; set; }
     public bool Active { get; set; }
     public List<CommonSymptom> CommonSymptoms { get; set; } = [];
     public List<ExtraSymptom> ExtraSymptoms { get; set; } = [];
+    public List<TeaTreatmentSolution> TeaSolutions { get; set; } = [];
 }
 
 public sealed class CommonSymptom
@@ -198,6 +244,7 @@ public sealed class CommonSymptom
     public bool Active { get; set; } = true;
     public int SortOrder { get; set; }
     public string Remark { get; set; } = "";
+    public bool IsUniqueDiagnosis { get; set; }
 }
 
 public sealed class ExtraSymptom
@@ -210,10 +257,83 @@ public sealed class ExtraSymptom
     public string Remark { get; set; } = "";
 }
 
+public sealed class TeaTreatmentSolution
+{
+    public string Id { get; set; } = "";
+    public string SecondaryCategoryId { get; set; } = "";
+    public string ProductId { get; set; } = "";
+    public string ImageUrl { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int Days { get; set; }
+    public decimal Price { get; set; }
+    public List<string> Tags { get; set; } = [];
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+public sealed class ConstitutionType
+{
+    public string Id { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string NickName { get; set; } = "";
+    public string CoreFeatures { get; set; } = "";
+    public string ExternalSigns { get; set; } = "";
+    public string CommonProblems { get; set; } = "";
+    public string UserFriendlySummary { get; set; } = "";
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+public sealed class SyndromeChildConstitutionPlan
+{
+    public string Id { get; set; } = "";
+    public string SecondaryCategoryId { get; set; } = "";
+    public string ConstitutionTypeId { get; set; } = "";
+    public string ConstitutionPatternName { get; set; } = "";
+    public string MainFeatures { get; set; } = "";
+    public string TeaTherapyPrinciple { get; set; } = "";
+    public string? TeaTreatmentSolutionId { get; set; }
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+public sealed class WellnessClassArticle
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public string CoverImageUrl { get; set; } = "";
+    public string VideoUrl { get; set; } = "";
+    public string ContentHtml { get; set; } = "";
+    public string PrimaryCategoryId { get; set; } = "";
+    public string SecondaryCategoryId { get; set; } = "";
+    public List<string> RelatedSolutionIds { get; set; } = [];
+    public string AuthorName { get; set; } = "";
+    public int VideoDurationSeconds { get; set; }
+    public int ViewCount { get; set; }
+    public List<string> Tags { get; set; } = [];
+    public int SortOrder { get; set; }
+    public bool Featured { get; set; }
+    public bool BannerFeatured { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime PublishedAt { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
 public sealed class Product
 {
     public string Id { get; set; } = "";
     public string Sku { get; set; } = "";
+    public string ProductNumber { get; set; } = "";
     public string Name { get; set; } = "";
     public string Line { get; set; } = "";
     public decimal Price { get; set; }
@@ -223,14 +343,31 @@ public sealed class Product
     public string SecondaryCategoryId { get; set; } = "";
     public List<string> ExtraSymptomIds { get; set; } = [];
     public List<string> Tags { get; set; } = [];
+    [JsonIgnore]
+    public List<ProductFoodMedicineIngredient> Ingredients { get; set; } = [];
     public string SuitableFor { get; set; } = "";
     public string Contraindications { get; set; } = "";
     public bool HomeRecommended { get; set; }
     public int HomeRecommendSortOrder { get; set; }
     public string HomeRecommendBadge { get; set; } = "";
     public string HomeRecommendText { get; set; } = "";
+    public bool TeaAddonGiftEnabled { get; set; }
     public bool Active { get; set; }
     public DateTime CreatedAt { get; set; }
+}
+
+public sealed class ProductFoodMedicineIngredient
+{
+    public string Id { get; set; } = "";
+    public string ProductId { get; set; } = "";
+    public string MaterialId { get; set; } = "";
+    public string MaterialName { get; set; } = "";
+    public string MaterialCategory { get; set; } = "";
+    public string MaterialOfficialSourceBatch { get; set; } = "";
+    public decimal AmountGrams { get; set; }
+    public int SortOrder { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
 public sealed class ConsultationSession
@@ -258,6 +395,7 @@ public sealed class ExpiredQueuedSessionInfo
 {
     public string SessionId { get; set; } = "";
     public string MemberId { get; set; } = "";
+    public string ServiceMode { get; set; } = "";
 }
 
 public sealed class RtcOptions
@@ -317,6 +455,9 @@ public sealed class PlanItem
     public decimal OriginalUnitPrice { get; set; }
     public decimal UnitPrice { get; set; }
     public decimal DiscountRate { get; set; } = 100m;
+    public int PackageSize { get; set; } = 1;
+    public int PackageCount { get; set; } = 1;
+    public decimal BulkDiscountRate { get; set; } = 100m;
     public int Quantity { get; set; }
     public int Days { get; set; }
     public decimal DiscountAmount { get; set; }
@@ -433,6 +574,68 @@ public sealed class PromotionSettings
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
+public sealed class ConsultationSettings
+{
+    public bool LiveVideoEnabled { get; set; } = true;
+    public string OnlineChatWelcomeMessage { get; set; } = "您好，我是在线食养顾问，已经收到您的咨询。您可以先描述症状、调理需求，或发送舌象图片/视频，我们会尽快为您服务。";
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class PaymentSettings
+{
+    public bool WalletPaymentEnabled { get; set; } = true;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class TreatmentCycleSettings
+{
+    public int DefaultDays { get; set; } = 20;
+    public string PromptText { get; set; } = "客服将根据您的情况给您联系，调整调理周期。";
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class TreatmentCycleOption
+{
+    public string Id { get; set; } = "";
+    public int Days { get; set; }
+    public string Label { get; set; } = "";
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class MallBulkDiscountSettings
+{
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class MallBulkDiscountOption
+{
+    public string Id { get; set; } = "";
+    public int PackageSize { get; set; } = 1;
+    public string Label { get; set; } = "";
+    public decimal DiscountRate { get; set; } = 100m;
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+    public bool Recommended { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class TeaAddonGiftSettings
+{
+    public bool GlobalFreeEnabled { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class MemberHomeSettings
+{
+    public string BackgroundImageUrl { get; set; } = "/assets/member-home-bg.svg";
+    public string BrandLogoImageUrl { get; set; } = "";
+    public string BrandName { get; set; } = "一方食养馆";
+    public string BrandDescription { get; set; } = "一人一方 · 药膳食养会员制";
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
 public sealed class SearchHotKeyword
 {
     public string Id { get; set; } = "";
@@ -440,6 +643,32 @@ public sealed class SearchHotKeyword
     public int SortOrder { get; set; }
     public bool Active { get; set; } = true;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class FoodMedicineMaterial
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string AliasNames { get; set; } = "";
+    public string OfficialSourceBatch { get; set; } = "";
+    public string Category { get; set; } = "";
+    public string ImageUrl { get; set; } = "";
+    public string NatureFlavor { get; set; } = "";
+    public string TraditionalDirection { get; set; } = "";
+    public string PlainEffectSummary { get; set; } = "";
+    public string SuitableFor { get; set; } = "";
+    public string UsageSuggestion { get; set; } = "";
+    public string Cautions { get; set; } = "";
+    public string NotForMedicalClaim { get; set; } = "本信息仅作食疗科普，不替代诊疗建议";
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class FoodMedicineMaterialTag
+{
+    public string MaterialId { get; set; } = "";
+    public string Tag { get; set; } = "";
 }
 
 public sealed class CustomerFeedback
@@ -453,17 +682,27 @@ public sealed class CustomerFeedback
     public string AgeRange { get; set; } = "";
     public string DirectionText { get; set; } = "";
     public string CycleText { get; set; } = "";
+    public DateTime? StartTreatmentAt { get; set; }
     public string Title { get; set; } = "";
     public string Summary { get; set; } = "";
     public string Content { get; set; } = "";
     public string EffectTags { get; set; } = "";
-    public string CoverImageUrl { get; set; } = "";
-    public string VideoUrl { get; set; } = "";
     public int SortOrder { get; set; }
     public bool Featured { get; set; } = true;
     public bool Active { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+}
+
+public sealed class CustomerFeedbackMedia
+{
+    public string Id { get; set; } = "";
+    public string FeedbackId { get; set; } = "";
+    public string MediaType { get; set; } = "image";
+    public string MediaStage { get; set; } = "before";
+    public string StorageUrl { get; set; } = "";
+    public int SortOrder { get; set; }
+    public DateTime CreatedAt { get; set; }
 }
 
 public sealed class PromotionApplication
@@ -754,6 +993,7 @@ public sealed record PrimaryCategoryUpsertRequest(
     string? Description,
     string? LogoImageUrl,
     string? HomeGroup,
+    string? HomeSectionId,
     bool? Active,
     bool? FunctionDescriptionEnabled,
     string? FunctionDescriptionHtml);
@@ -763,14 +1003,45 @@ public sealed record SecondaryCategoryUpsertRequest(
     string Name,
     int? SortOrder,
     string? Description,
+    string? LogoImageUrl,
     string? TongueImageUrl,
     string? TongueDescription,
+    bool? TongueImageIsUniqueDiagnosis,
     bool? Active);
 public sealed record ToggleSecondaryCategoryRequest(bool Active);
-public sealed record CommonSymptomUpsertRequest(string SecondaryCategoryId, string Name, int? SortOrder, string? Remark, bool? Active);
+public sealed record CommonSymptomUpsertRequest(string SecondaryCategoryId, string Name, int? SortOrder, string? Remark, bool? IsUniqueDiagnosis, bool? Active);
 public sealed record ToggleCommonSymptomRequest(bool Active);
 public sealed record ExtraSymptomUpsertRequest(string SecondaryCategoryId, string Name, int? SortOrder, string? Remark, bool? Active);
 public sealed record ToggleExtraSymptomRequest(bool Active);
+public sealed record TeaTreatmentSolutionUpsertRequest(
+    string ProductId,
+    string? ImageUrl,
+    string Name,
+    string? Description,
+    int? Days,
+    decimal? Price,
+    List<string>? Tags,
+    int? SortOrder,
+    bool? Active);
+public sealed record ToggleTeaTreatmentSolutionRequest(bool Active);
+public sealed record WellnessClassArticleUpsertRequest(
+    string Title,
+    string? Summary,
+    string? CoverImageUrl,
+    string? VideoUrl,
+    string? ContentHtml,
+    string PrimaryCategoryId,
+    string? SecondaryCategoryId,
+    List<string>? RelatedSolutionIds,
+    string? AuthorName,
+    int? VideoDurationSeconds,
+    List<string>? Tags,
+    int? SortOrder,
+    bool? Featured,
+    bool? BannerFeatured,
+    bool? Active,
+    DateTime? PublishedAt);
+public sealed record ToggleWellnessClassArticleRequest(bool Active);
 public sealed record ProductUpsertRequest(
     string Sku,
     string Name,
@@ -788,10 +1059,13 @@ public sealed record ProductUpsertRequest(
     bool? HomeRecommended,
     int? HomeRecommendSortOrder,
     string? HomeRecommendBadge,
-    string? HomeRecommendText);
+    string? HomeRecommendText,
+    bool? TeaAddonGiftEnabled,
+    List<ProductFoodMedicineIngredientRequest>? Ingredients);
+public sealed record ProductFoodMedicineIngredientRequest(string MaterialId, decimal? AmountGrams, int? SortOrder);
 public sealed record ToggleProductRequest(bool Active);
-public sealed record ProductOrderLineRequest(string ProductId, int Quantity, int? Days);
-public sealed record ProductOrderCreateRequest(string MemberId, List<ProductOrderLineRequest>? Items, bool UseWalletBalance);
+public sealed record ProductOrderLineRequest(string ProductId, int Quantity, int? Days, int? PackageSize);
+public sealed record ProductOrderCreateRequest(string MemberId, List<ProductOrderLineRequest>? Items, bool UseWalletBalance, string? Remark, string? TeaSolutionId);
 public sealed record ProductMediaUploadRequest(string MediaType, string DataUrl);
 public sealed record SortProductMediaRequest(List<string>? MediaIds);
 public sealed record PromotionApplicationRequest(string MemberId, string? CityName, string? Reason, string? ProvinceCode, string? CityCode, string? DistrictCode);
@@ -807,6 +1081,35 @@ public sealed record UpdatePromotionBindingRequest(
     string? CityCode,
     string? DistrictCode);
 public sealed record PromotionSettingsRequest(decimal? PromoterCommissionRate, decimal? CityAgentCommissionRate, int? InvitePointsReward, int? SettlementDelayDays);
+public sealed record ConsultationSettingsRequest(bool LiveVideoEnabled, string? OnlineChatWelcomeMessage);
+public sealed record PaymentSettingsRequest(bool WalletPaymentEnabled);
+public sealed record TreatmentCycleOptionRequest(string? Id, int? Days, string? Label, int? SortOrder, bool? Active);
+public sealed record TreatmentCycleSettingsRequest(int? DefaultDays, string? PromptText, List<TreatmentCycleOptionRequest>? Options);
+public sealed record MallBulkDiscountOptionRequest(string? Id, int? PackageSize, string? Label, decimal? DiscountRate, int? SortOrder, bool? Active, bool? Recommended);
+public sealed record MallBulkDiscountSettingsRequest(List<MallBulkDiscountOptionRequest>? Options);
+public sealed record TeaAddonGiftSettingsRequest(bool GlobalFreeEnabled);
+public sealed record ToggleFoodMedicineMaterialRequest(bool Active);
+public sealed record FoodMedicineMaterialUpdateRequest(
+    string? Name,
+    string? ImageUrl,
+    string? AliasNames,
+    string? OfficialSourceBatch,
+    string? Category,
+    string? NatureFlavor,
+    string? TraditionalDirection,
+    string? PlainEffectSummary,
+    string? SuitableFor,
+    string? UsageSuggestion,
+    string? Cautions,
+    string? NotForMedicalClaim,
+    int? SortOrder,
+    bool? Active,
+    List<string>? Tags);
+public sealed record MemberHomeSettingsRequest(
+    string? BackgroundImageUrl,
+    string? BrandLogoImageUrl,
+    string? BrandName,
+    string? BrandDescription);
 public sealed record RegionResponseDto(string Code, string Name, string? ParentCode, int SortOrder, bool Active);
 public sealed record MemberRegionUpdateDto(string? ProvinceCode, string? CityCode, string? DistrictCode, string? AddressDetail);
 public sealed record PromotionApplicationRegionDto(string? ProvinceCode, string? CityCode, string? DistrictCode);
@@ -821,15 +1124,17 @@ public sealed record CustomerFeedbackUpsertRequest(
     string? AgeRange,
     string? DirectionText,
     string? CycleText,
+    DateTime? StartTreatmentAt,
     string Title,
     string? Summary,
     string? Content,
     string? EffectTags,
-    string? CoverImageUrl,
-    string? VideoUrl,
+    List<CustomerFeedbackMediaRequest>? Media,
     int? SortOrder,
     bool? Featured,
     bool? Active);
+public sealed record CustomerFeedbackMediaRequest(string? Id, string MediaType, string StorageUrl, int? SortOrder, string? MediaStage);
+public sealed record CustomerFeedbackMediaUploadRequest(string MediaType, string DataUrl, string? MediaStage);
 public sealed record ToggleCustomerFeedbackRequest(bool Active);
 public sealed record SettleCommissionRequest(string BeneficiaryMemberId);
 public sealed record WalletTransferCreateDto(string MemberId, string SettlementId);

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f2fbff"/><stop offset="1" stop-color="#b6d7ee"/></linearGradient></defs>
+  <rect width="960" height="540" rx="38" fill="url(#g)"/>
+  <path d="M475 151v238" stroke="#fff" stroke-width="22" stroke-linecap="round"/>
+  <path d="M455 230c-84-84-169-63-196 23-33 105 41 173 150 126 54-23 56-88 46-149Z" fill="#79a9d4" opacity=".92"/>
+  <path d="M505 230c84-84 169-63 196 23 33 105-41 173-150 126-54-23-56-88-46-149Z" fill="#79a9d4" opacity=".92"/>
+  <circle cx="735" cy="120" r="86" fill="#fff" opacity=".5"/>
+  <text x="72" y="112" fill="#2e4a62" font-family="Microsoft YaHei, sans-serif" font-size="54" font-weight="800">润肺养护</text>
+  <text x="76" y="168" fill="#58738a" font-family="Microsoft YaHei, sans-serif" font-size="26">换季干燥与呼吸养生</text>
+</svg>

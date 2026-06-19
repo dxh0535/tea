@@ -1,5 +1,5 @@
 import QRCode from "qrcode";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { apiOrigin, apiUrl } from "../services/api";
 import { createMemberRealtimeConnection, isRealtimeConnected } from "../services/realtime";
 import { normalizeMemberProduct, productMediaType, productMediaUrl, productPriceLabel } from "./useProducts";
@@ -11,27 +11,102 @@ export function useMemberAppContext() {
   const storageKey = "tea-member-mobile";
   const notifiedPlanKey = "tea-member-last-plan";
   const redirectPathKey = "tea-member-redirect-path";
+  const addressReturnPathKey = "tea-member-address-return-path";
   const memberVideoRestoreKey = "tea-member-live-video-restore";
   const wechatBindReturnPath = "/wechat-bind";
+  const authPublicPaths = new Set(["/login", "/register"]);
+
+  function isPublicPath(path) {
+    const normalized = normalizePath(path);
+    return authPublicPaths.has(normalized)
+      || normalized === "/customer-feedbacks"
+      || normalized.startsWith("/customer-feedbacks/")
+      || normalized === "/nodule-polyp"
+      || normalized.startsWith("/nodule-polyp/")
+      || normalized === "/wellness-classroom"
+      || normalized.startsWith("/wellness-classroom/");
+  }
   
-  const member = ref(JSON.parse(localStorage.getItem(storageKey) || "null"));
+  function readStoredMember() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageKey) || "null");
+      const user = raw?.user || raw?.User || raw?.member || raw?.Member || raw;
+      if (user && ("password" in user || "Password" in user)) {
+        delete user.password;
+        delete user.Password;
+        localStorage.setItem(storageKey, JSON.stringify(user));
+      }
+      return user?.id || user?.Id ? user : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function resolveLogoImageUrl(value) {
+    if (!value) return "";
+    if (/^(https?:|data:)/i.test(value)) return value;
+    return apiUrl(value);
+  }
+
+  function resolveMemberHomeImageUrl(value) {
+    if (!value) return "/assets/member-home-bg.svg";
+    if (/^(https?:|data:)/i.test(value)) return value;
+    if (value.startsWith("/storage/")) return apiUrl(value);
+    return value;
+  }
+
+  const member = ref(readStoredMember());
   const dashboard = ref(null);
   const memberDashboardLoaded = ref(false);
   const categories = ref([]);
+  const serverHomeCategorySections = ref([]);
+  const membershipLevels = ref([]);
   const memberHomeConfig = ref({
-    hideUnpaidPlanAfterHours: 24
+    hideUnpaidPlanAfterHours: 24,
+    backgroundImageUrl: "/assets/member-home-bg.svg",
+    brandLogoImageUrl: "",
+    brandName: "一方食养馆",
+    brandDescription: "一人一方 · 药膳食养会员制",
+    liveVideoEnabled: true
+  });
+  const paymentSettings = ref({
+    walletPaymentEnabled: true
+  });
+  const treatmentCycleSettings = ref({
+    defaultDays: 20,
+    promptText: "客服将根据您的情况给您联系，调整调理周期。",
+    options: [
+      { id: "cycle-option-10", days: 10, label: "尝试体验装", sortOrder: 1, active: true },
+      { id: "cycle-option-20", days: 20, label: "精准调理周期", sortOrder: 2, active: true },
+      { id: "cycle-option-30", days: 30, label: "慢性调理大周期", sortOrder: 3, active: true }
+    ]
+  });
+  const mallBulkDiscountSettings = ref({
+    options: [
+      { id: "mall-bulk-1", packageSize: 1, label: "1份装", discountRate: 98, sortOrder: 1, active: true, recommended: false },
+      { id: "mall-bulk-3", packageSize: 3, label: "3份装", discountRate: 92, sortOrder: 2, active: true, recommended: false },
+      { id: "mall-bulk-5", packageSize: 5, label: "5份装", discountRate: 88, sortOrder: 3, active: true, recommended: true }
+    ]
+  });
+  const teaAddonGiftSettings = ref({
+    globalFreeEnabled: false
   });
   const busy = ref(false);
   const feedback = ref("");
   const realtimeConnection = ref(null);
   const joinedSessionId = ref("");
-  const currentPath = ref(normalizePath(window.location.pathname));
+  const initialPath = normalizePath(window.location.pathname);
+  const currentPath = ref(member.value || isPublicPath(initialPath) ? initialPath : "/login");
   const registerInviteCode = ref(readInviteCodeFromSearch());
   const inviteQrCodeDataUrl = ref("");
   const invitePreview = ref({
     valid: false,
     inviteCode: "",
     inviterName: "",
+    inviteRegisterUrl: ""
+  });
+  const inviteCardData = ref({
+    inviteCode: "",
     inviteRegisterUrl: ""
   });
   const searchSelectionKey = "tea-member-search-selection";
@@ -51,11 +126,15 @@ export function useMemberAppContext() {
     }
   });
   const selectedSearchResult = ref(null);
+  const selectedSearchExtraSymptomIds = ref([]);
+  const selectedSearchCycleDays = ref(20);
+  const searchDetailProductsLoading = ref(false);
   const selectedCustomerFeedback = ref(null);
   const customerFeedbackLoading = ref(false);
   const featuredDiaryLoading = ref(false);
   const featuredDiaryData = ref({
-    items: []
+    items: [],
+    totalCount: 0
   });
   const searchDebounceHandle = ref(null);
   const searchHotKeywords = ref([]);
@@ -79,6 +158,7 @@ export function useMemberAppContext() {
     assets: []
   });
   const onlineChatMessages = ref([]);
+  const onlineChatTimelineItems = computed(() => buildChatTimelineItems(onlineChatMessages.value));
   const onlineChatLoading = ref(false);
   const onlineChatBusy = ref(false);
   const onlineChatText = ref("");
@@ -93,6 +173,8 @@ export function useMemberAppContext() {
   const onlineChatVoiceTimer = ref(null);
   const onlineChatVoiceStartY = ref(0);
   const onlineChatVoiceCancelReady = ref(false);
+  const onlineChatPresenceTimer = ref(null);
+  const onlineChatPresenceSessionId = ref("");
   const wechatBindStatus = ref("");
   const wechatBindMessage = ref("");
   
@@ -125,31 +207,8 @@ export function useMemberAppContext() {
   const MEMBER_NEGOTIATION_TIMEOUT_MS = 10000;
   const MEMBER_READY_FALLBACK_MS = 2000;
   const MEMBER_WAITING_HEARTBEAT_MS = 5000;
+  const ONLINE_CHAT_PRESENCE_HEARTBEAT_MS = 5000;
   
-  const promotionData = ref({
-    member: null,
-    settings: null,
-    applications: [],
-    settlements: [],
-    summary: {},
-    inviteCode: "",
-    inviteRegisterUrl: ""
-  });
-  const commissionData = ref({
-    summary: {
-      frozenAmount: 0,
-      settleableAmount: 0,
-      settledAmount: 0
-    },
-    records: []
-  });
-  const pointData = ref({
-    summary: {
-      totalPoints: 0,
-      recordCount: 0
-    },
-    records: []
-  });
   const walletData = ref({
     member: null,
     summary: {
@@ -163,12 +222,38 @@ export function useMemberAppContext() {
   const walletPaymentSelected = ref(false);
   const homeProducts = ref([]);
   const homeProductsLoading = ref(false);
+  const mallProducts = ref([]);
+  const mallProductsLoading = ref(false);
+  const mallPagination = ref({ page: 1, pageSize: 20, totalCount: 0, totalPages: 0 });
+  const mallFilters = reactive({
+    line: "",
+    query: "",
+    sort: ""
+  });
+  const wellnessClassroomData = ref({
+    categories: [],
+    banners: [],
+    featured: [],
+    items: [],
+    pagination: {
+      page: 1,
+      pageSize: 20,
+      totalCount: 0,
+      totalPages: 0
+    }
+  });
+  const wellnessClassroomLoading = ref(false);
+  const wellnessClassDetail = ref(null);
+  const wellnessClassDetailLoading = ref(false);
+  const selectedWellnessPrimaryCategoryId = ref("");
   const selectedProductDetail = ref(null);
   const selectedProductLoading = ref(false);
+  const selectedTeaAddonSymptomIds = ref([]);
   const productOrderPayment = ref(null);
   const productPurchaseForm = reactive({
     quantity: 1,
     days: 7,
+    packageSize: 1,
     useWalletBalance: false
   });
   
@@ -177,7 +262,6 @@ export function useMemberAppContext() {
     phone: "",
     password: "",
     gender: "女",
-    birthday: "",
     provinceCode: "",
     cityCode: "",
     districtCode: ""
@@ -188,27 +272,23 @@ export function useMemberAppContext() {
     password: ""
   });
   
-  const promotionForm = reactive({
-    cityName: "",
-    provinceCode: "",
-    cityCode: "",
-    districtCode: "",
-    reason: ""
-  });
-
   const profileRegionForm = reactive({
     provinceCode: "",
     cityCode: "",
     districtCode: "",
     addressDetail: ""
   });
+  const profileRegionHydrating = ref(false);
+  const teaAddressSheetVisible = ref(false);
+  const addressSettingsBackPath = ref(sessionStorage.getItem(addressReturnPathKey) || "/profile");
+  const productCheckoutForm = reactive({
+    note: ""
+  });
 
   const regionOptions = reactive({
     provinces: [],
     registerCities: [],
     registerDistricts: [],
-    promotionCities: [],
-    promotionDistricts: [],
     profileCities: [],
     profileDistricts: []
   });
@@ -257,11 +337,11 @@ export function useMemberAppContext() {
     }));
   }
   
-  const publicPaths = new Set(["/login", "/register"]);
+  const publicPaths = authPublicPaths;
   
   function rememberRedirectPath(path) {
     const normalized = normalizePath(path);
-    if (!publicPaths.has(normalized)) {
+    if (!isPublicPath(normalized)) {
       sessionStorage.setItem(redirectPathKey, normalized);
     }
   }
@@ -274,14 +354,15 @@ export function useMemberAppContext() {
   
   function resolveAccessiblePath(path) {
     const normalized = normalizePath(path);
-    const isPublic = publicPaths.has(normalized);
+    const isAuthPublic = publicPaths.has(normalized);
+    const isPublic = isPublicPath(normalized);
   
     if (!isPublic && !member.value) {
       rememberRedirectPath(normalized);
       return "/login";
     }
   
-    if (isPublic && member.value) {
+    if (isAuthPublic && member.value) {
       return "/";
     }
   
@@ -309,6 +390,10 @@ export function useMemberAppContext() {
   function navigate(path) {
     syncAccessiblePath(path, false);
   }
+
+  function readTeaSolutionIdFromSearch() {
+    return new URLSearchParams(window.location.search).get("solutionId") || "";
+  }
   
   function handlePopState() {
     registerInviteCode.value = readInviteCodeFromSearch();
@@ -334,6 +419,7 @@ export function useMemberAppContext() {
       secondaryCategoryId: item.secondaryCategoryId || item.SecondaryCategoryId || "",
       secondaryCategoryName: item.secondaryCategoryName || item.SecondaryCategoryName || "",
       secondaryDescription: item.secondaryDescription || item.SecondaryDescription || "",
+      secondaryLogoImageUrl: item.secondaryLogoImageUrl || item.SecondaryLogoImageUrl || item.logoImageUrl || item.LogoImageUrl || "",
       tongueImageUrl: item.tongueImageUrl || item.TongueImageUrl || "",
       tongueDescription: item.tongueDescription || item.TongueDescription || "",
       matchedCommonSymptoms: item.matchedCommonSymptoms || item.MatchedCommonSymptoms || [],
@@ -355,13 +441,73 @@ export function useMemberAppContext() {
       id: item.id || item.Id || "",
       name: item.name || item.Name || "",
       line: item.line || item.Line || "",
+      suitableFor: item.suitableFor || item.SuitableFor || "",
+      contraindications: item.contraindications || item.Contraindications || "",
       price: item.price ?? item.Price ?? 0,
       dailyPrice,
       defaultDays,
       totalPrice: rawTotalPrice > 0 ? rawTotalPrice : dailyPrice * defaultDays,
       salesCount: Number(item.salesCount ?? item.SalesCount ?? 0) || 0,
       productRole: item.productRole || item.ProductRole || "primary",
-      productRoleLabel: item.productRoleLabel || item.ProductRoleLabel || "主品"
+      productRoleLabel: item.productRoleLabel || item.ProductRoleLabel || "主品",
+      extraSymptomIds: item.extraSymptomIds || item.ExtraSymptomIds || [],
+      extraSymptomNames: item.extraSymptomNames || item.ExtraSymptomNames || [],
+      matchedExtraSymptomIds: item.matchedExtraSymptomIds || item.MatchedExtraSymptomIds || [],
+      matchedExtraSymptomCount: Number(item.matchedExtraSymptomCount ?? item.MatchedExtraSymptomCount ?? 0) || 0
+    };
+  }
+
+  function normalizeTeaSolution(item) {
+    return {
+      id: item.id || item.Id || "",
+      secondaryCategoryId: item.secondaryCategoryId || item.SecondaryCategoryId || "",
+      productId: item.productId || item.ProductId || "",
+      imageUrl: item.imageUrl || item.ImageUrl || "",
+      name: item.name || item.Name || "",
+      description: item.description || item.Description || "",
+      days: Number(item.days ?? item.Days ?? 0) || 0,
+      price: Number(item.price ?? item.Price ?? 0) || 0,
+      tags: item.tags || item.Tags || [],
+      sortOrder: Number(item.sortOrder ?? item.SortOrder ?? 0) || 0,
+      active: typeof (item.active ?? item.Active) === "boolean" ? (item.active ?? item.Active) : true,
+      productName: item.productName || item.ProductName || "",
+      productPrice: Number(item.productPrice ?? item.ProductPrice ?? 0) || 0
+    };
+  }
+
+  function normalizeWellnessCategory(item, index = 0) {
+    return {
+      id: item.id || item.Id || "",
+      name: item.name || item.Name || "",
+      description: item.description || item.Description || "",
+      logoImageUrl: item.logoImageUrl || item.LogoImageUrl ? resolveLogoImageUrl(item.logoImageUrl || item.LogoImageUrl) : "",
+      sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1) || index + 1
+    };
+  }
+
+  function normalizeWellnessClassArticle(item) {
+    return {
+      id: item.id || item.Id || "",
+      title: item.title || item.Title || "",
+      summary: item.summary || item.Summary || "",
+      coverImageUrl: item.coverImageUrl || item.CoverImageUrl ? resolveMemberHomeImageUrl(item.coverImageUrl || item.CoverImageUrl) : "",
+      videoUrl: item.videoUrl || item.VideoUrl ? resolveMemberHomeImageUrl(item.videoUrl || item.VideoUrl) : "",
+      contentHtml: item.contentHtml || item.ContentHtml || "",
+      primaryCategoryId: item.primaryCategoryId || item.PrimaryCategoryId || "",
+      primaryCategoryName: item.primaryCategoryName || item.PrimaryCategoryName || "",
+      secondaryCategoryId: item.secondaryCategoryId || item.SecondaryCategoryId || "",
+      secondaryCategoryName: item.secondaryCategoryName || item.SecondaryCategoryName || "",
+      relatedSolutionIds: item.relatedSolutionIds || item.RelatedSolutionIds || [],
+      authorName: item.authorName || item.AuthorName || "食养课堂",
+      videoDurationSeconds: Number(item.videoDurationSeconds ?? item.VideoDurationSeconds ?? 0) || 0,
+      viewCount: Number(item.viewCount ?? item.ViewCount ?? 0) || 0,
+      tags: item.tags || item.Tags || [],
+      sortOrder: Number(item.sortOrder ?? item.SortOrder ?? 0) || 0,
+      featured: Boolean(item.featured ?? item.Featured),
+      bannerFeatured: Boolean(item.bannerFeatured ?? item.BannerFeatured),
+      active: typeof (item.active ?? item.Active) === "boolean" ? (item.active ?? item.Active) : true,
+      publishedAt: item.publishedAt || item.PublishedAt || "",
+      hasVideo: Boolean(item.hasVideo ?? item.HasVideo ?? item.videoUrl ?? item.VideoUrl)
     };
   }
   
@@ -369,8 +515,23 @@ export function useMemberAppContext() {
     return {
       id: item.id || item.Id || item.name || item.Name || "",
       name: item.name || item.Name || "",
-      remark: item.remark || item.Remark || ""
+      remark: item.remark || item.Remark || "",
+      isUniqueDiagnosis: Boolean(item.isUniqueDiagnosis ?? item.IsUniqueDiagnosis)
     };
+  }
+
+  function normalizeCustomerFeedbackMedia(items) {
+    return (items || [])
+      .map((item, index) => ({
+        id: item.id || item.Id || `media-${index}`,
+        mediaType: String(item.mediaType || item.MediaType || "image").toLowerCase() === "video" ? "video" : "image",
+        mediaStage: String(item.mediaStage || item.MediaStage || "before").toLowerCase() === "after" ? "after" : "before",
+        storageUrl: item.storageUrl || item.StorageUrl || "",
+        sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1) || index + 1,
+        createdAt: item.createdAt || item.CreatedAt || ""
+      }))
+      .filter((item) => item.storageUrl)
+      .sort((left, right) => left.sortOrder - right.sortOrder);
   }
 
   function normalizeCustomerFeedback(item) {
@@ -381,6 +542,12 @@ export function useMemberAppContext() {
           .split(/[，,、\s]+/)
           .map((tag) => tag.trim())
           .filter(Boolean);
+    const media = normalizeCustomerFeedbackMedia(item.media || item.Media || []);
+    const beforeMedia = normalizeCustomerFeedbackMedia(item.beforeMedia || item.BeforeMedia || media.filter((mediaItem) => mediaItem.mediaStage === "before"));
+    const afterMedia = normalizeCustomerFeedbackMedia(item.afterMedia || item.AfterMedia || media.filter((mediaItem) => mediaItem.mediaStage === "after"));
+    const firstAfterImage = afterMedia.find((mediaItem) => mediaItem.mediaType === "image");
+    const firstBeforeImage = beforeMedia.find((mediaItem) => mediaItem.mediaType === "image");
+    const firstImage = firstAfterImage || firstBeforeImage || media.find((mediaItem) => mediaItem.mediaType === "image");
 
     return {
       id: item.id || item.Id || "",
@@ -388,13 +555,17 @@ export function useMemberAppContext() {
       ageRange: item.ageRange || item.AgeRange || "",
       directionText: item.directionText || item.DirectionText || "",
       cycleText: item.cycleText || item.CycleText || "",
+      startTreatmentAt: item.startTreatmentAt || item.StartTreatmentAt || "",
       title: item.title || item.Title || "",
       summary: item.summary || item.Summary || "",
       content: item.content || item.Content || "",
       effectTags,
-      coverImageUrl: item.coverImageUrl || item.CoverImageUrl || "",
-      videoUrl: item.videoUrl || item.VideoUrl || "",
-      hasVideo: item.hasVideo ?? item.HasVideo ?? Boolean(item.videoUrl || item.VideoUrl),
+      media,
+      beforeMedia,
+      afterMedia,
+      coverMediaUrl: firstImage?.storageUrl || "",
+      hasVideo: (item.hasVideo ?? item.HasVideo ?? media.some((mediaItem) => mediaItem.mediaType === "video")) ||
+        beforeMedia.concat(afterMedia).some((mediaItem) => mediaItem.mediaType === "video"),
       primaryCategoryId: item.primaryCategoryId || item.PrimaryCategoryId || "",
       primaryCategoryName: item.primaryCategoryName || item.PrimaryCategoryName || "",
       secondaryCategoryId: item.secondaryCategoryId || item.SecondaryCategoryId || "",
@@ -415,6 +586,62 @@ export function useMemberAppContext() {
       .filter((item) => item.keyword)
       .sort((left, right) => Number(left.sortOrder || 0) - Number(right.sortOrder || 0));
   }
+
+  function normalizeTreatmentCycleSettings(settings) {
+    const rawOptions = settings?.activeOptions || settings?.ActiveOptions || settings?.options || settings?.Options || [];
+    const options = rawOptions
+      .map((item, index) => ({
+        id: item.id || item.Id || `cycle-option-${item.days || item.Days || index + 1}`,
+        days: Math.max(1, Number(item.days ?? item.Days ?? 0) || 0),
+        label: item.label || item.Label || "",
+        sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1) || index + 1,
+        active: item.active ?? item.Active ?? true
+      }))
+      .filter((item) => item.days > 0 && item.label && item.active !== false)
+      .sort((left, right) => left.sortOrder - right.sortOrder || left.days - right.days);
+    const fallbackOptions = [
+      { id: "cycle-option-10", days: 10, label: "尝试体验装", sortOrder: 1, active: true },
+      { id: "cycle-option-20", days: 20, label: "精准调理周期", sortOrder: 2, active: true },
+      { id: "cycle-option-30", days: 30, label: "慢性调理大周期", sortOrder: 3, active: true }
+    ];
+    const activeOptions = options.length ? options : fallbackOptions;
+    const defaultDays = Number(settings?.defaultDays ?? settings?.DefaultDays ?? 20) || 20;
+    return {
+      defaultDays: activeOptions.some((item) => item.days === defaultDays) ? defaultDays : activeOptions[0].days,
+      promptText: settings?.promptText || settings?.PromptText || "客服将根据您的情况给您联系，调整调理周期。",
+      options: activeOptions
+    };
+  }
+
+  function normalizeMallBulkDiscountSettings(settings) {
+    const rawOptions = settings?.activeOptions || settings?.ActiveOptions || settings?.options || settings?.Options || [];
+    const options = rawOptions
+      .map((item, index) => ({
+        id: item.id || item.Id || `mall-bulk-${item.packageSize || item.PackageSize || index + 1}`,
+        packageSize: Math.max(1, Number(item.packageSize ?? item.PackageSize ?? 0) || 0),
+        label: item.label || item.Label || "",
+        discountRate: Math.min(100, Math.max(1, Number(item.discountRate ?? item.DiscountRate ?? 100) || 100)),
+        sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1) || index + 1,
+        active: item.active ?? item.Active ?? true,
+        recommended: item.recommended ?? item.Recommended ?? false
+      }))
+      .filter((item) => item.packageSize > 0 && item.label && item.active !== false)
+      .sort((left, right) => left.sortOrder - right.sortOrder || left.packageSize - right.packageSize);
+    const fallbackOptions = [
+      { id: "mall-bulk-1", packageSize: 1, label: "1份装", discountRate: 98, sortOrder: 1, active: true, recommended: false },
+      { id: "mall-bulk-3", packageSize: 3, label: "3份装", discountRate: 92, sortOrder: 2, active: true, recommended: false },
+      { id: "mall-bulk-5", packageSize: 5, label: "5份装", discountRate: 88, sortOrder: 3, active: true, recommended: true }
+    ];
+    return {
+      options: options.length ? options : fallbackOptions
+    };
+  }
+
+  function normalizeTeaAddonGiftSettings(settings) {
+    return {
+      globalFreeEnabled: settings?.globalFreeEnabled ?? settings?.GlobalFreeEnabled ?? false
+    };
+  }
   
   function buildSearchDetailFromCategories(secondaryId) {
     for (const category of categories.value || []) {
@@ -431,6 +658,7 @@ export function useMemberAppContext() {
         secondaryCategoryId: secondary.id || secondary.Id || "",
         secondaryCategoryName: secondary.name || secondary.Name || "",
         secondaryDescription: secondary.description || secondary.Description || "",
+        secondaryLogoImageUrl: secondary.logoImageUrl || secondary.LogoImageUrl || "",
         tongueImageUrl: secondary.tongueImageUrl || secondary.TongueImageUrl || "",
         tongueDescription: secondary.tongueDescription || secondary.TongueDescription || "",
         matchedCommonSymptoms: (secondary.commonSymptoms || secondary.CommonSymptoms || [])
@@ -451,6 +679,18 @@ export function useMemberAppContext() {
     const trimmed = String(query || "").trim();
     searchForm.query = trimmed;
     navigate(trimmed ? `/search?query=${encodeURIComponent(trimmed)}` : "/search");
+  }
+
+  function normalizeCategoryHomeGroup(value) {
+    const normalized = String(value || "").trim();
+    if (normalized === "viscera" || normalized === "common_disease" || normalized === "nodule_polyp") return normalized;
+    return "common_disease";
+  }
+
+  function normalizeHomeRouteType(value) {
+    const normalized = String(value || "").trim();
+    if (normalized === "viscera" || normalized === "nodule" || normalized === "search") return normalized;
+    return "search";
   }
   
   async function performDiseaseSearch(page = 1, replaceUrl = false) {
@@ -588,9 +828,8 @@ export function useMemberAppContext() {
   }
 
   async function startTeaProductPurchaseFromSearch(item = selectedSearchDetail.value) {
-    const product = item?.relatedProducts?.[0] || null;
-    const productId = product?.id || product?.Id || "";
-    if (!productId || !member.value) {
+    const products = item?.relatedProducts || [];
+    if (!products.length || !member.value) {
       setFeedback("暂无可购买的茶饮方案，请先在线咨询。");
       return;
     }
@@ -602,13 +841,11 @@ export function useMemberAppContext() {
         body: JSON.stringify({
           memberId: activeMemberId(),
           useWalletBalance: false,
-          items: [
-            {
-              productId,
-              quantity: 1,
-              days: Number(product.defaultDays || product.DefaultDays || 15)
-            }
-          ]
+          items: products.map((product) => ({
+            productId: product.id || product.Id,
+            quantity: 1,
+            days: selectedSearchCycleDays.value
+          }))
         })
       });
 
@@ -645,15 +882,65 @@ export function useMemberAppContext() {
     }
   }
 
+  function isSearchExtraSymptomSelected(symptomId) {
+    return selectedSearchExtraSymptomIds.value.includes(symptomId);
+  }
+
+  function selectSearchCycleDays(days) {
+    const normalizedDays = Number(days || 0);
+    if (normalizedDays > 0) {
+      selectedSearchCycleDays.value = normalizedDays;
+    }
+  }
+
+  async function toggleSearchExtraSymptom(symptom) {
+    const symptomId = symptom?.id || symptom?.Id || "";
+    if (!symptomId) return;
+
+    selectedSearchExtraSymptomIds.value = selectedSearchExtraSymptomIds.value.includes(symptomId)
+      ? selectedSearchExtraSymptomIds.value.filter((item) => item !== symptomId)
+      : [...selectedSearchExtraSymptomIds.value, symptomId];
+    await refreshSearchDetailProducts();
+  }
+
+  async function refreshSearchDetailProducts() {
+    const detail = selectedSearchDetail.value;
+    if (!detail?.primaryCategoryId || !detail?.secondaryCategoryId) {
+      return;
+    }
+
+    searchDetailProductsLoading.value = true;
+    try {
+      const params = new URLSearchParams({
+        secondaryCategoryId: detail.secondaryCategoryId
+      });
+      const solutionResult = await api(`/api/member/tea-solutions?${params.toString()}`);
+      const solutions = (solutionResult.solutions || solutionResult.Solutions || []).map(normalizeTeaSolution);
+      selectedSearchResult.value = {
+        ...detail,
+        relatedProducts: solutions
+      };
+    } catch (error) {
+      selectedSearchResult.value = {
+        ...detail,
+        relatedProducts: []
+      };
+      setFeedback(error.message || "茶饮解决方案暂时无法加载");
+    } finally {
+      searchDetailProductsLoading.value = false;
+    }
+  }
+
   async function refreshFeaturedDiary() {
     featuredDiaryLoading.value = true;
     try {
       const result = await api("/api/member/customer-feedbacks?limit=12");
       featuredDiaryData.value = {
-        items: (result.items || result.Items || []).map(normalizeCustomerFeedback)
+        items: (result.items || result.Items || []).map(normalizeCustomerFeedback),
+        totalCount: Number(result.totalCount || result.TotalCount || 0)
       };
     } catch (error) {
-      featuredDiaryData.value = { items: [] };
+      featuredDiaryData.value = { items: [], totalCount: 0 };
       setFeedback(error.message || "精选日记暂时无法加载");
     } finally {
       featuredDiaryLoading.value = false;
@@ -698,13 +985,10 @@ export function useMemberAppContext() {
     if (!detail?.primaryCategoryId || !detail?.secondaryCategoryId) {
       return;
     }
-  
-    try {
-      const productResult = await api(`/api/products/?primaryCategoryId=${encodeURIComponent(detail.primaryCategoryId)}&secondaryCategoryId=${encodeURIComponent(detail.secondaryCategoryId)}&applyDiagnosisFilter=false`);
-      detail.relatedProducts = (productResult.products || productResult.Products || []).slice(0, 3).map(normalizeSearchProduct);
-    } catch {
-      detail.relatedProducts = detail.relatedProducts || [];
-    }
+
+    selectedSearchExtraSymptomIds.value = [];
+    selectedSearchCycleDays.value = treatmentCycleSettings.value.defaultDays || 20;
+    await refreshSearchDetailProducts();
 
     try {
       const feedbackResult = await api(`/api/member/customer-feedbacks?primaryCategoryId=${encodeURIComponent(detail.primaryCategoryId)}&secondaryCategoryId=${encodeURIComponent(detail.secondaryCategoryId)}&limit=6`);
@@ -714,7 +998,8 @@ export function useMemberAppContext() {
     }
 
     selectedSearchResult.value = {
-        ...detail,
+        ...selectedSearchResult.value,
+        customerFeedbacks: detail.customerFeedbacks
     };
   }
   
@@ -732,6 +1017,19 @@ export function useMemberAppContext() {
   
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (response.status === 401) {
+        member.value = null;
+        dashboard.value = null;
+        memberDashboardLoaded.value = false;
+        localStorage.removeItem(storageKey);
+        clearMemberVideoRestoreState();
+        if (!isPublicPath(currentPath.value)) {
+          rememberRedirectPath(currentPath.value);
+        }
+        currentPath.value = "/login";
+        window.history.replaceState({}, "", "/login");
+        throw new Error("请先登录会员账号");
+      }
       throw new Error(data.message || data.Message || "请求失败，请稍后重试");
     }
   
@@ -784,17 +1082,23 @@ export function useMemberAppContext() {
     return form.cityName || "";
   }
 
-  async function syncProfileRegionFormFromMember(source = member.value || promotionData.value?.member) {
+  async function syncProfileRegionFormFromMember(source = member.value) {
     await loadRegionProvinces();
-    profileRegionForm.provinceCode = source?.provinceCode || source?.ProvinceCode || "";
-    profileRegionForm.cityCode = source?.cityCode || source?.CityCode || "";
-    profileRegionForm.districtCode = source?.districtCode || source?.DistrictCode || "";
-    profileRegionForm.addressDetail = source?.addressDetail || source?.AddressDetail || "";
-    if (profileRegionForm.provinceCode) {
-      await loadRegionCities("profile", profileRegionForm.provinceCode);
-    }
-    if (profileRegionForm.cityCode) {
-      await loadRegionDistricts("profile", profileRegionForm.cityCode);
+    profileRegionHydrating.value = true;
+    try {
+      profileRegionForm.provinceCode = source?.provinceCode || source?.ProvinceCode || "";
+      profileRegionForm.cityCode = source?.cityCode || source?.CityCode || "";
+      profileRegionForm.districtCode = source?.districtCode || source?.DistrictCode || "";
+      profileRegionForm.addressDetail = source?.addressDetail || source?.AddressDetail || "";
+      if (profileRegionForm.provinceCode) {
+        await loadRegionCities("profile", profileRegionForm.provinceCode);
+      }
+      if (profileRegionForm.cityCode) {
+        await loadRegionDistricts("profile", profileRegionForm.cityCode);
+      }
+      await nextTick();
+    } finally {
+      profileRegionHydrating.value = false;
     }
   }
 
@@ -816,7 +1120,8 @@ export function useMemberAppContext() {
   }
   
   function activeMemberId() {
-    return member.value?.id || member.value?.Id || "";
+    const current = member.value?.user || member.value?.User || member.value?.member || member.value?.Member || member.value;
+    return current?.id || current?.Id || "";
   }
   
   function stopMemberHeartbeat() {
@@ -1010,6 +1315,8 @@ export function useMemberAppContext() {
     const payableAmount = numberValue(payment, "payableAmount", "PayableAmount") || numberValue(plan, "totalPrice", "TotalPrice");
     const actualPaymentAmount = numberValue(payment, "amount", "Amount") || payableAmount;
     const adjustmentAmount = numberValue(payment, "adjustmentAmount", "AdjustmentAmount");
+    const originalAmount = numberValue(payment, "originalAmount", "OriginalAmount");
+    const discountAmount = numberValue(payment, "discountAmount", "DiscountAmount");
   
     return {
       id: session.id,
@@ -1031,6 +1338,8 @@ export function useMemberAppContext() {
       payableAmount,
       actualPaymentAmount,
       adjustmentAmount,
+      originalAmount,
+      discountAmount,
       paymentStatus: payment?.status || payment?.Status || "",
       precautions: plan?.precautions || plan?.Precautions || ""
     };
@@ -1091,10 +1400,23 @@ export function useMemberAppContext() {
     }
     return buildSearchDetailFromCategories(secondaryId);
   });
+  const searchTreatmentCycleOptions = computed(() => treatmentCycleSettings.value.options || []);
+  const selectedSearchCycleOption = computed(() =>
+    searchTreatmentCycleOptions.value.find((item) => item.days === selectedSearchCycleDays.value) ||
+    searchTreatmentCycleOptions.value[0] ||
+    { days: 20, label: "精准调理周期" }
+  );
+  const selectedSearchProducts = computed(() => selectedSearchDetail.value?.relatedProducts || []);
+  const selectedSearchPlanTotal = computed(() =>
+    selectedSearchProducts.value.reduce((total, product) => {
+      const unitPrice = Number(product.dailyPrice ?? product.price ?? 0) || 0;
+      return total + unitPrice * selectedSearchCycleDays.value;
+    }, 0)
+  );
   const bottomNavItems = Object.freeze([
     {
       key: "home",
-      label: "首页",
+      label: "茶饮定制",
       route: "/",
       slot: "slot-home",
       icon: "home",
@@ -1104,7 +1426,7 @@ export function useMemberAppContext() {
     {
       key: "therapy-diary",
       label: "客户反馈",
-      route: "/therapy-diary",
+      route: "/customer-feedbacks",
       slot: "slot-left-2",
       icon: "diary",
       isPrimary: false,
@@ -1112,19 +1434,19 @@ export function useMemberAppContext() {
     },
     {
       key: "consultation",
-      label: "我要食疗",
-      route: "/consultation",
+      label: "四季养生",
+      route: "/products",
       slot: "slot-consultation",
-      icon: "grid",
+      icon: "tea-cup",
       isPrimary: true,
       enabled: true
     },
     {
-      key: "online-chat",
-      label: "在线咨询",
-      route: "/online-chat",
+      key: "wellness-classroom",
+      label: "养生课堂",
+      route: "/classroom",
       slot: "slot-right-1",
-      icon: "chat",
+      icon: "classroom",
       isPrimary: false,
       enabled: true
     },
@@ -1140,88 +1462,73 @@ export function useMemberAppContext() {
   ]);
   const currentBottomTab = computed(() => {
     if (
-      ["/promotion", "/promotion-apply", "/records", "/profile", "/address-settings", "/wechat-bind", "/invite-code", "/settlement-records", "/commission-records", "/point-records"].includes(currentPath.value) ||
-      currentPath.value === "/wallet"
+      ["/records", "/profile", "/address-settings", "/wechat-bind", "/invite-code", "/my-constitution"].includes(currentPath.value) ||
+      currentPath.value === "/wallet" ||
+      currentPath.value.startsWith("/my-constitution/")
     ) {
       return "profile";
     }
-    if (currentPath.value === "/therapy-diary") return "therapy-diary";
-    if (currentPath.value === "/consultation") return "consultation";
-    if (currentPath.value === "/online-chat" || currentPath.value.startsWith("/plan-payment/")) return "online-chat";
+    if (currentPath.value === "/therapy-diary" || currentPath.value === "/customer-feedbacks" || currentPath.value.startsWith("/customer-feedbacks/")) return "therapy-diary";
+    if (
+      currentPath.value === "/consultation" ||
+      currentPath.value === "/products" ||
+      currentPath.value === "/seasonal-health" ||
+      currentPath.value.startsWith("/products/") ||
+      currentPath.value.startsWith("/tea-products/") ||
+      currentPath.value.startsWith("/product-checkout/") ||
+      currentPath.value.startsWith("/tea-product-checkout/")
+    ) return "consultation";
+    if (currentPath.value === "/classroom" || currentPath.value.startsWith("/classroom/") || currentPath.value === "/wellness-classroom" || currentPath.value.startsWith("/wellness-classroom/")) return "wellness-classroom";
     return "home";
   });
   const showBottomNav = computed(
     () =>
       !!member.value &&
       !["/login", "/register", "/wechat-bind"].includes(currentPath.value) &&
-      !currentPath.value.startsWith("/records/")
+      currentPath.value !== "/constitution-test" &&
+      currentPath.value !== "/online-chat" &&
+      !currentPath.value.startsWith("/viscera-diagnosis/") &&
+      !currentPath.value.startsWith("/nodule-polyp/") &&
+      !currentPath.value.startsWith("/products/") &&
+      !currentPath.value.startsWith("/tea-products/") &&
+      !currentPath.value.startsWith("/product-checkout/") &&
+      !currentPath.value.startsWith("/tea-product-checkout/") &&
+      !currentPath.value.startsWith("/records/") &&
+      !currentPath.value.startsWith("/classroom/contents/") &&
+      !currentPath.value.startsWith("/classroom/topics/") &&
+      !currentPath.value.startsWith("/wellness-classroom/")
   );
-  const hasPromotionIdentity = computed(() => ["promoter", "city_agent"].includes(promotionData.value?.member?.promotionRole || ""));
-  const promotionEntryPath = computed(() => (hasPromotionIdentity.value ? "/promotion" : "/promotion-apply"));
-  const inviteCode = computed(() => promotionData.value?.inviteCode || "");
-  const inviteRegisterUrl = computed(() => promotionData.value?.inviteRegisterUrl || "");
-  const latestPromotionApplication = computed(
+  const showFloatingOnlineChat = computed(
     () =>
-      (promotionData.value?.applications || []).find(
-        (item) => String(item?.applicationType || item?.ApplicationType || "").trim().toLowerCase() === "promoter"
-      ) || null
+      !!member.value &&
+      showBottomNav.value &&
+      currentPath.value !== "/online-chat" &&
+      !currentPath.value.startsWith("/plan-payment/") &&
+      !currentPath.value.startsWith("/product-checkout/") &&
+      !currentPath.value.startsWith("/tea-product-checkout/") &&
+      !currentPath.value.startsWith("/tea-products/") &&
+      !currentPath.value.startsWith("/products/")
   );
-  const promotionRoleLabel = computed(() => {
-    const role = promotionData.value?.member?.promotionRole || "";
-    if (role === "city_agent") return "城市代理";
-    if (role === "promoter") return "健康管家";
-    return "普通会员";
-  });
-  const promotionStatusKey = computed(() => {
-    const latest = latestPromotionApplication.value;
-    const latestStatus = String(latest?.status || latest?.Status || "").trim().toLowerCase();
-    if (latestStatus === "pending" || latestStatus === "rejected" || latestStatus === "approved") {
-      return latestStatus === "approved" ? "active" : latestStatus;
-    }
-    return String(promotionData.value?.member?.promotionStatus || "inactive").trim().toLowerCase();
-  });
-  const promotionStatusLabel = computed(() => {
-    switch (promotionStatusKey.value) {
-      case "pending":
-        return "待审核";
-      case "active":
-        return "已通过";
-      case "rejected":
-        return "已驳回";
-      default:
-        return "未申请";
-    }
-  });
-  const promotionStatusHelp = computed(() => {
-    switch (promotionStatusKey.value) {
-      case "pending":
-        return "申请已提交，等待管理员审核。";
-      case "active":
-        return "已通过审核，可查看推广佣金、积分和健康邀请码。";
-      case "rejected":
-        return "上次申请未通过，可根据驳回意见重新提交。";
-      default:
-        return "提交申请后，审核通过即可成为健康管家。";
-    }
-  });
-  const promotionRejectReason = computed(() => {
-    if (promotionStatusKey.value !== "rejected") return "";
-    return latestPromotionApplication.value?.reviewNote || latestPromotionApplication.value?.ReviewNote || "";
-  });
-  const promotionSubmittedAt = computed(() => latestPromotionApplication.value?.createdAt || latestPromotionApplication.value?.CreatedAt || "");
-  const canSubmitPromotionApplication = computed(() => promotionStatusKey.value !== "pending");
-  const promotionDirectMembers = computed(() => Number(promotionData.value?.summary?.directMembers || 0));
-  const commissionFrozenAmount = computed(() => Number(commissionData.value?.summary?.frozenAmount || 0));
-  const commissionSettleableAmount = computed(() => Number(commissionData.value?.summary?.settleableAmount || 0));
-  const commissionSettledAmount = computed(() => Number(commissionData.value?.summary?.settledAmount || 0));
-  const pointTotalPoints = computed(() => Number(pointData.value?.summary?.totalPoints || 0));
+  const inviteCode = computed(() => inviteCardData.value?.inviteCode || "");
+  const inviteRegisterUrl = computed(() => inviteCardData.value?.inviteRegisterUrl || "");
   const walletAvailableBalance = computed(() => Number(walletData.value?.summary?.availableBalance || 0));
+  const walletPaymentEnabled = computed(() => paymentSettings.value.walletPaymentEnabled !== false);
   const walletTotalInAmount = computed(() => Number(walletData.value?.summary?.totalInAmount || 0));
   const walletTotalOutAmount = computed(() => Number(walletData.value?.summary?.totalOutAmount || 0));
-  const walletTransferableSettlements = computed(() => walletData.value?.transferableSettlements || []);
   const walletRecentTransactions = computed(() => walletData.value?.recentTransactions || []);
   const normalizedHomeProducts = computed(() => homeProducts.value || []);
+  const normalizedMallProducts = computed(() => mallProducts.value || []);
+  const mallLineOptions = Object.freeze([
+    { value: "", label: "全部" },
+    { value: "24节气茶饮", label: "24节气茶饮" },
+    { value: "药膳滋补", label: "药膳滋补" },
+    { value: "药膳美食", label: "药膳美食" }
+  ]);
   const homeCategorySections = computed(() => {
+    if (serverHomeCategorySections.value.length) {
+      return serverHomeCategorySections.value;
+    }
+
     const groups = [
       {
         key: "viscera",
@@ -1244,20 +1551,21 @@ export function useMemberAppContext() {
           .map((child) => ({
             id: child.id || child.Id || "",
             name: child.name || child.Name || "",
-            description: child.description || child.Description || ""
+            description: child.description || child.Description || "",
+            logoImageUrl: resolveLogoImageUrl(child.logoImageUrl || child.LogoImageUrl || "")
           }));
 
         return {
           id: category.id || category.Id || "",
           name: category.name || category.Name || "",
           description: category.description || category.Description || "",
-          logoImageUrl: category.logoImageUrl || category.LogoImageUrl || "",
+          logoImageUrl: resolveLogoImageUrl(category.logoImageUrl || category.LogoImageUrl || ""),
           summary: (category.description || category.Description || "").trim()
             || (children.length
               ? `针对${children.slice(0, 2).map((child) => child.name).join("、")}等常见表现`
               : "查看常见表现，找到调理方向"),
           iconType: resolveHomeCategoryIconType(category.name || category.Name || ""),
-          homeGroup: (category.homeGroup || category.HomeGroup) === "viscera" ? "viscera" : "common_disease",
+          homeGroup: normalizeCategoryHomeGroup(category.homeGroup || category.HomeGroup),
           sortOrder: Number(category.sortOrder || category.SortOrder || 0),
           children
         };
@@ -1279,6 +1587,34 @@ export function useMemberAppContext() {
       subtitle: "按日常困扰快速找到调理方向",
       items: []
     });
+  const nodulePolypCategories = computed(() =>
+    (categories.value || [])
+      .filter((category) =>
+        (category.active ?? category.Active) !== false &&
+        normalizeCategoryHomeGroup(category.homeGroup || category.HomeGroup) === "nodule_polyp")
+      .map((category) => {
+        const children = (category.children || category.Children || [])
+          .filter((child) => (child.active ?? child.Active) !== false)
+          .sort((left, right) => Number(left.sortOrder || left.SortOrder || 0) - Number(right.sortOrder || right.SortOrder || 0))
+          .map((child) => ({
+            id: child.id || child.Id || "",
+            name: child.name || child.Name || "",
+            description: child.description || child.Description || "",
+            logoImageUrl: resolveLogoImageUrl(child.logoImageUrl || child.LogoImageUrl || ""),
+            sortOrder: Number(child.sortOrder || child.SortOrder || 0)
+          }));
+
+        return {
+          id: category.id || category.Id || "",
+          name: category.name || category.Name || "",
+          description: category.description || category.Description || "",
+          logoImageUrl: resolveLogoImageUrl(category.logoImageUrl || category.LogoImageUrl || ""),
+          sortOrder: Number(category.sortOrder || category.SortOrder || 0),
+          children
+        };
+      })
+      .filter((category) => category.id && category.children.length)
+      .sort((left, right) => left.sortOrder - right.sortOrder));
   const homeVisceraSection = computed(() =>
     homeCategorySections.value.find((section) => section.key === "viscera") || {
       key: "viscera",
@@ -1290,12 +1626,327 @@ export function useMemberAppContext() {
   const productDetailCard = computed(() => selectedProductDetail.value?.product || selectedProductDetail.value?.Product || productDetail.value || null);
   const productDetailIsTea = computed(() => Boolean(productDetail.value?.isTeaDrink ?? productDetail.value?.IsTeaDrink));
   const productDetailPrice = computed(() => Number(productDetailCard.value?.price || productDetailCard.value?.Price || productDetail.value?.price || productDetail.value?.Price || 0));
-  const productPurchaseQuantity = computed(() => Math.max(1, Number(productPurchaseForm.quantity || 1)));
-  const productPurchaseDays = computed(() => productDetailIsTea.value ? Math.max(1, Number(productPurchaseForm.days || 1)) : 0);
-  const productOrderAmount = computed(() => {
-    const multiplier = productDetailIsTea.value ? productPurchaseDays.value : 1;
-    return Number((productDetailPrice.value * productPurchaseQuantity.value * multiplier).toFixed(2));
+  const productCategoryKey = computed(() => resolveProductCategoryKey(productDetailCard.value?.line || productDetailCard.value?.Line || ""));
+  const productMemberDiscountRate = computed(() => resolveMemberDiscountRate(productCategoryKey.value));
+  const productMemberUnitPrice = computed(() => Number((productDetailPrice.value * productMemberDiscountRate.value / 100).toFixed(2)));
+  const mallBulkDiscountOptions = computed(() => mallBulkDiscountSettings.value.options || []);
+  const selectedProductPackageOption = computed(() => {
+    const options = mallBulkDiscountOptions.value;
+    return options.find((item) => Number(item.packageSize) === Number(productPurchaseForm.packageSize)) || options[0] || {
+      packageSize: 1,
+      label: "1份装",
+      discountRate: 100,
+      recommended: false
+    };
   });
+  const productPackageSize = computed(() => Math.max(1, Number(selectedProductPackageOption.value.packageSize || 1)));
+  const productPackageCount = computed(() => Math.max(1, Number(productPurchaseForm.quantity || 1)));
+  const productActualQuantity = computed(() => productPackageSize.value * productPackageCount.value);
+  const productBulkDiscountRate = computed(() => Math.min(100, Math.max(1, Number(selectedProductPackageOption.value.discountRate || 100))));
+  const productBulkUnitPrice = computed(() => Number((productMemberUnitPrice.value * productBulkDiscountRate.value / 100).toFixed(2)));
+  const productPackageCards = computed(() => mallBulkDiscountOptions.value.map((option) => {
+    const packageSize = Math.max(1, Number(option.packageSize || 1));
+    const unitPrice = Number((productMemberUnitPrice.value * Number(option.discountRate || 100) / 100).toFixed(2));
+    return {
+      ...option,
+      packageSize,
+      unitPrice,
+      totalPrice: Number((unitPrice * packageSize).toFixed(2)),
+      selected: packageSize === productPackageSize.value
+    };
+  }));
+  const productDetailMediaItems = computed(() => (productDetail.value?.media || productDetail.value?.Media || [])
+    .map((media, index) => ({
+      id: media.id || media.Id || `product-media-${index}`,
+      mediaType: productMediaType(media) || "image",
+      storageUrl: productMediaUrl(media),
+      sortOrder: Number(media.sortOrder ?? media.SortOrder ?? index + 1) || index + 1
+    }))
+    .filter((media) => media.storageUrl)
+    .sort((left, right) => left.sortOrder - right.sortOrder));
+  const productHeroMedia = computed(() => {
+    const coverUrl = productDetailCard.value?.coverImageUrl || productDetailCard.value?.CoverImageUrl || "";
+    const firstMedia = productDetailMediaItems.value[0] || null;
+    return {
+      mediaType: firstMedia?.mediaType || "image",
+      storageUrl: coverUrl || firstMedia?.storageUrl || "",
+      hasVideo: productDetailMediaItems.value.some((item) => String(item.mediaType).toLowerCase() === "video") || Boolean(productDetailCard.value?.hasVideo)
+    };
+  });
+  const productHeroCounter = computed(() => `1/${Math.max(1, productDetailMediaItems.value.length || (productHeroMedia.value.storageUrl ? 1 : 0))}`);
+  const productDetailTags = computed(() => {
+    const rawTags = productDetail.value?.tags || productDetail.value?.Tags || [];
+    const tags = Array.isArray(rawTags) ? rawTags : String(rawTags || "").split(/[，,、\s]+/);
+    return tags
+      .map((item) => String(item || "").trim())
+      .filter(Boolean)
+      .slice(0, 4);
+  });
+  const productDetailIngredients = computed(() => (productDetail.value?.ingredients || productDetail.value?.Ingredients || [])
+    .map((item, index) => ({
+      materialId: item.materialId || item.MaterialId || `ingredient-${index}`,
+      materialName: item.materialName || item.MaterialName || "",
+      category: item.category || item.Category || "",
+      imageUrl: item.imageUrl || item.ImageUrl ? resolveMemberHomeImageUrl(item.imageUrl || item.ImageUrl) : "",
+      natureFlavor: item.natureFlavor || item.NatureFlavor || "",
+      traditionalDirection: item.traditionalDirection || item.TraditionalDirection || "",
+      sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1) || index + 1
+    }))
+    .filter((item) => item.materialName)
+    .sort((left, right) => left.sortOrder - right.sortOrder));
+  const productDetailRelatedWellnessClasses = computed(() =>
+    (productDetail.value?.relatedWellnessClasses || productDetail.value?.RelatedWellnessClasses || [])
+      .map(normalizeWellnessClassArticle)
+      .filter((item) => item.id && item.title)
+  );
+  const productIntroHighlights = computed(() => [
+    { icon: "盅", title: productDetailCard.value?.secondaryCategoryName || productDetailCard.value?.SecondaryCategoryName || "温和滋养" },
+    { icon: "茶", title: "增强体力" },
+    { icon: "参", title: productDetailCard.value?.primaryCategoryName || productDetailCard.value?.PrimaryCategoryName || "改善虚弱" },
+    { icon: "盾", title: "温和滋补" }
+  ]);
+  const teaCurrentSolution = computed(() => {
+    const raw = productDetail.value?.solution || productDetail.value?.Solution || null;
+    return raw ? normalizeTeaSolution(raw) : null;
+  });
+  const teaSolutionDays = computed(() => Math.max(0, Number(teaCurrentSolution.value?.days || 0) || 0));
+  const teaSolutionPrice = computed(() => Number(teaCurrentSolution.value?.price || 0) || 0);
+  const teaHasSolution = computed(() => Boolean(teaCurrentSolution.value?.id));
+  const teaSolutionHeroImage = computed(() => {
+    const solutionImage = teaCurrentSolution.value?.imageUrl || "";
+    if (solutionImage) return resolveMemberHomeImageUrl(solutionImage);
+    return productHeroMedia.value.storageUrl || "";
+  });
+  const teaSolutionTitle = computed(() => {
+    const secondaryName = productDetailCard.value?.secondaryCategoryName || productDetailCard.value?.SecondaryCategoryName || "";
+    const solutionName = teaCurrentSolution.value?.name || "";
+    if (secondaryName && solutionName) return `${secondaryName} · ${solutionName}`;
+    return solutionName || secondaryName || productDetailCard.value?.name || "方案详情";
+  });
+  const teaSolutionDescription = computed(() =>
+    teaCurrentSolution.value?.description
+    || productDetailCard.value?.suitableFor
+    || productDetailCard.value?.homeRecommendText
+    || "根据当前调理方向定制茶饮组合，按周期温和调养。"
+  );
+  const teaSolutionTags = computed(() => {
+    const rawTags = teaCurrentSolution.value?.tags || [];
+    const tags = Array.isArray(rawTags) ? rawTags : String(rawTags || "").split(/[，,、\s]+/);
+    return tags
+      .map((item) => String(item || "").trim())
+      .filter(Boolean)
+      .slice(0, 4);
+  });
+  const teaProductExtraSymptoms = computed(() => (productDetail.value?.extraSymptoms || productDetail.value?.ExtraSymptoms || [])
+    .map((item, index) => ({
+      id: item.id || item.Id || `tea-extra-${index}`,
+      name: item.name || item.Name || "",
+      remark: item.remark || item.Remark || "",
+      sortOrder: Number(item.sortOrder ?? item.SortOrder ?? index + 1) || index + 1
+    }))
+    .filter((item) => item.id && item.name)
+    .sort((left, right) => left.sortOrder - right.sortOrder));
+  const teaProductAddonProducts = computed(() => (productDetail.value?.addonProducts || productDetail.value?.AddonProducts || [])
+    .map(normalizeMemberProduct)
+    .filter((item) => item.id));
+  const selectedTeaAddonProducts = computed(() => {
+    const selectedIds = new Set(selectedTeaAddonSymptomIds.value.map((id) => String(id)));
+    if (!selectedIds.size) return [];
+    const seen = new Set();
+    return teaProductAddonProducts.value.filter((product) => {
+      const ids = product.extraSymptomIds || [];
+      const matched = ids.some((id) => selectedIds.has(String(id)));
+      if (!matched || seen.has(product.id)) return false;
+      seen.add(product.id);
+      return true;
+    });
+  });
+  const teaAddonGiftGlobalEnabled = computed(() => Boolean(
+    productDetail.value?.teaAddonGiftSettings?.globalFreeEnabled
+    ?? productDetail.value?.TeaAddonGiftSettings?.GlobalFreeEnabled
+    ?? teaAddonGiftSettings.value.globalFreeEnabled
+  ));
+  const teaAddonSymptomOptions = computed(() => teaProductExtraSymptoms.value.map((symptom) => {
+    const product = teaProductAddonProducts.value.find((item) =>
+      (item.extraSymptomIds || []).some((id) => String(id) === String(symptom.id))
+    );
+    const gifted = product
+      ? teaAddonGiftGlobalEnabled.value || Boolean(product.teaAddonGiftEnabled || product.TeaAddonGiftEnabled)
+      : false;
+    const memberUnitPrice = product ? productMemberUnitPriceFor(product) : 0;
+    const quantity = Math.max(1, teaSolutionDays.value || 1);
+    return {
+      ...symptom,
+      product,
+      productName: product?.name || product?.Name || "",
+      productCoverImageUrl: product?.coverImageUrl || product?.CoverImageUrl || "",
+      memberUnitPrice,
+      quantity,
+      subtotal: Number((memberUnitPrice * quantity).toFixed(2)),
+      gifted,
+      selected: selectedTeaAddonSymptomIds.value.some((id) => String(id) === String(symptom.id))
+    };
+  }));
+  const teaMainLineItem = computed(() => {
+    const product = productDetailCard.value;
+    if (!product) return null;
+    const quantity = productDetailIsTea.value && teaHasSolution.value ? teaSolutionDays.value : 1;
+    const solutionPrice = productDetailIsTea.value && teaHasSolution.value ? teaSolutionPrice.value : productMemberUnitPriceFor(product);
+    return {
+      ...product,
+      lineType: "main",
+      originalUnitPrice: Number(product.price || product.Price || 0),
+      memberUnitPrice: productMemberUnitPriceFor(product),
+      finalUnitPrice: quantity > 0 ? Number((solutionPrice / quantity).toFixed(2)) : solutionPrice,
+      quantity,
+      subtotal: solutionPrice,
+      gifted: false
+    };
+  });
+  const teaAddonLineItems = computed(() => selectedTeaAddonProducts.value.map((product) => {
+    const originalUnitPrice = Number(product.price || product.Price || 0);
+    const memberUnitPrice = productMemberUnitPriceFor(product);
+    const gifted = teaAddonGiftGlobalEnabled.value || Boolean(product.teaAddonGiftEnabled || product.TeaAddonGiftEnabled);
+    const quantity = Math.max(1, teaSolutionDays.value || 1);
+    const finalUnitPrice = gifted ? 0 : memberUnitPrice;
+    return {
+      ...product,
+      lineType: "addon",
+      originalUnitPrice,
+      memberUnitPrice,
+      finalUnitPrice,
+      quantity,
+      subtotal: Number((finalUnitPrice * quantity).toFixed(2)),
+      gifted
+    };
+  }));
+  const teaOrderLineItems = computed(() => [
+    ...(teaMainLineItem.value ? [teaMainLineItem.value] : []),
+    ...teaAddonLineItems.value
+  ]);
+  const teaAddonMemberAmount = computed(() => Number(teaAddonLineItems.value.reduce((sum, item) => sum + Number(item.memberUnitPrice || 0) * Math.max(1, Number(item.quantity || 1)), 0).toFixed(2)));
+  const teaAddonDailyAmount = computed(() => Number(teaAddonLineItems.value.reduce((sum, item) => sum + Number(item.memberUnitPrice || 0), 0).toFixed(2)));
+  const teaAddonGiftDiscountAmount = computed(() => Number(teaAddonLineItems.value
+    .filter((item) => item.gifted)
+    .reduce((sum, item) => sum + Number(item.memberUnitPrice || 0) * Math.max(1, Number(item.quantity || 1)), 0)
+    .toFixed(2)));
+  const teaOrderAmount = computed(() => Number(teaOrderLineItems.value.reduce((sum, item) => sum + Number(item.subtotal ?? item.finalUnitPrice ?? 0), 0).toFixed(2)));
+  const teaOriginalAmount = computed(() => Number(teaOrderLineItems.value.reduce((sum, item) => sum + Number(item.originalUnitPrice || 0) * Math.max(1, Number(item.quantity || 1)), 0).toFixed(2)));
+  const teaMainOriginalAmount = computed(() => Number(((Number(productDetailCard.value?.price || productDetailCard.value?.Price || 0) || 0) * Math.max(1, teaSolutionDays.value || 1)).toFixed(2)));
+  const teaPlanOriginalAmount = computed(() => teaOriginalAmount.value);
+  const teaPlanDiscountAmount = computed(() => Number(Math.max(0, teaPlanOriginalAmount.value - teaOrderAmount.value).toFixed(2)));
+  const teaPlanDiscountPercent = computed(() => {
+    if (teaPlanOriginalAmount.value <= 0) return 0;
+    return Number((teaPlanDiscountAmount.value / teaPlanOriginalAmount.value * 100).toFixed(1));
+  });
+  const teaSelectedAddonCount = computed(() => teaAddonLineItems.value.length);
+  const productPurchaseQuantity = computed(() => Math.max(1, Number(productPurchaseForm.quantity || 1)));
+  const productPurchaseDays = computed(() => productDetailIsTea.value ? 0 : 0);
+  const productOrderAmount = computed(() => {
+    if (productDetailIsTea.value) {
+      return teaOrderAmount.value;
+    }
+    const multiplier = productDetailIsTea.value ? productPurchaseDays.value : 1;
+    const quantity = productDetailIsTea.value ? productPurchaseQuantity.value : productActualQuantity.value;
+    const unitPrice = productDetailIsTea.value ? productMemberUnitPrice.value : productBulkUnitPrice.value;
+    return Number((unitPrice * quantity * multiplier).toFixed(2));
+  });
+  const productCheckoutOriginalAmount = computed(() => {
+    if (productDetailIsTea.value) {
+      return teaOriginalAmount.value;
+    }
+    const multiplier = productDetailIsTea.value ? productPurchaseDays.value : 1;
+    const quantity = productDetailIsTea.value ? productPurchaseQuantity.value : productActualQuantity.value;
+    return Number((productDetailPrice.value * quantity * multiplier).toFixed(2));
+  });
+  const productCheckoutDiscountAmount = computed(() =>
+    Number(Math.max(0, productCheckoutOriginalAmount.value - productOrderAmount.value).toFixed(2))
+  );
+  const productCheckoutSpecText = computed(() => {
+    if (productDetailIsTea.value) {
+      return teaHasSolution.value
+        ? `${teaCurrentSolution.value.name} · ${teaSolutionDays.value}天`
+        : "请先选择调理方案";
+    }
+    return `${selectedProductPackageOption.value.label || `${productPackageSize.value}份装`}（${productPackageSize.value}包）`;
+  });
+  const productCheckoutUnitText = computed(() => {
+    if (productDetailIsTea.value) {
+      return teaHasSolution.value
+        ? `方案价 ${formatCurrency(teaSolutionPrice.value)} · ${teaSolutionDays.value}包`
+        : "未选择调理方案";
+    }
+    return `${selectedProductPackageOption.value.label || `${productPackageSize.value}份装`} ${formatCurrency(productBulkUnitPrice.value)}/份`;
+  });
+  const productPriceBreakdownText = computed(() => {
+    if (!productDetailIsTea.value) {
+      return `会员价 ${formatCurrency(productMemberUnitPrice.value)} · 多购 ${formatCurrency(productBulkUnitPrice.value)}/份`;
+    }
+    if (!teaHasSolution.value) {
+      return "请先选择调理方案";
+    }
+    const parts = [`方案价 ${formatCurrency(teaSolutionPrice.value)}`];
+    if (teaAddonLineItems.value.length) {
+      parts.push(`附品 ${formatCurrency(teaAddonDailyAmount.value)} × ${teaSolutionDays.value}天`);
+    }
+    if (teaAddonGiftDiscountAmount.value > 0) {
+      return `${parts.join(" + ")} - 赠送 ${formatCurrency(teaAddonGiftDiscountAmount.value)}`;
+    }
+    return parts.join(" + ");
+  });
+
+  function resolveProductCategoryKey(line) {
+    const value = String(line || "");
+    if (value.includes("滋补")) return "tonic";
+    if (value.includes("美食")) return "food";
+    if (value.includes("茶")) return "tea";
+    return "food";
+  }
+
+  function resolveMemberDiscountRate(categoryKey) {
+    const activeMember = member.value || {};
+    const memberLevelKey = activeMember.levelKey || activeMember.LevelKey || "standard";
+    const levels = membershipLevels.value || [];
+    const level = levels.find((item) => String(item.key || item.Key) === String(memberLevelKey))
+      || levels.find((item) => String(item.key || item.Key) === "standard");
+    const discounts = level?.discounts || level?.Discounts || [];
+    const discount = discounts.find((item) => String(item.categoryKey || item.CategoryKey) === String(categoryKey));
+    return Math.min(100, Math.max(1, Number(discount?.discountRate ?? discount?.DiscountRate ?? 100) || 100));
+  }
+
+  function productMemberUnitPriceFor(product) {
+    const price = Number(product?.price || product?.Price || 0);
+    const categoryKey = resolveProductCategoryKey(product?.line || product?.Line || "");
+    const discountRate = resolveMemberDiscountRate(categoryKey);
+    return Number((price * discountRate / 100).toFixed(2));
+  }
+
+  function setProductPackageSize(packageSize) {
+    productPurchaseForm.packageSize = Math.max(1, Number(packageSize || 1));
+  }
+
+  function adjustProductPackageCount(delta) {
+    productPurchaseForm.quantity = Math.max(1, productPackageCount.value + delta);
+  }
+
+  function isTeaAddonSymptomSelected(symptomId) {
+    return selectedTeaAddonSymptomIds.value.some((id) => String(id) === String(symptomId));
+  }
+
+  function toggleTeaAddonSymptom(symptomId) {
+    if (!symptomId) return;
+    if (isTeaAddonSymptomSelected(symptomId)) {
+      selectedTeaAddonSymptomIds.value = selectedTeaAddonSymptomIds.value.filter((id) => String(id) !== String(symptomId));
+      return;
+    }
+    selectedTeaAddonSymptomIds.value = [...selectedTeaAddonSymptomIds.value, symptomId];
+  }
+
+  function maskPhone(value) {
+    const text = String(value || "");
+    if (text.length < 7) return text || "--";
+    return `${text.slice(0, 3)}****${text.slice(-4)}`;
+  }
 
   function resolveHomeCategoryIconType(name) {
     const source = String(name || "");
@@ -1312,7 +1963,7 @@ export function useMemberAppContext() {
   }
   const productWalletUsedAmount = computed(() => {
     return calculateWalletUsedAmount({
-      enabled: productPurchaseForm.useWalletBalance,
+      enabled: walletPaymentEnabled.value && productPurchaseForm.useWalletBalance,
       amount: productOrderAmount.value,
       balance: walletAvailableBalance.value
     });
@@ -1325,11 +1976,25 @@ export function useMemberAppContext() {
   const memberWechatAvatarUrl = computed(() => member.value?.wechatAvatarUrl || member.value?.WechatAvatarUrl || "");
   const memberWechatOpenId = computed(() => member.value?.wechatOpenId || member.value?.WechatOpenId || "");
   const hasWechatBinding = computed(() => Boolean(memberWechatOpenId.value));
+  const latestPromotionApplication = computed(() => {
+    const applications = dashboard.value?.applications || dashboard.value?.Applications || [];
+    return [...applications].sort((left, right) => {
+      const leftTime = Date.parse(left?.createdAt || left?.CreatedAt || "") || 0;
+      const rightTime = Date.parse(right?.createdAt || right?.CreatedAt || "") || 0;
+      return rightTime - leftTime;
+    })[0] || null;
+  });
+  const hasPromotionIdentity = computed(() => {
+    const source = dashboard.value?.member || dashboard.value?.Member || member.value || {};
+    const role = String(source.promotionRole || source.PromotionRole || "").toLowerCase();
+    const status = String(source.promotionStatus || source.PromotionStatus || "").toLowerCase();
+    return ["promoter", "city_agent"].includes(role) && status === "active";
+  });
   const isWechatBrowser = computed(() => /MicroMessenger/i.test(window.navigator.userAgent || ""));
   const profileDisplayName = computed(() => memberWechatNickname.value || member.value?.name || member.value?.Name || "会员用户");
   const profilePhone = computed(() => member.value?.phone || member.value?.Phone || "--");
   const profileCityName = computed(() => {
-    const memberRegion = promotionData.value?.member || member.value || {};
+    const memberRegion = member.value || {};
     const parts = [
       memberRegion.provinceName || memberRegion.ProvinceName,
       memberRegion.cityName || memberRegion.CityName,
@@ -1339,13 +2004,32 @@ export function useMemberAppContext() {
   });
   const profileAddressSummary = computed(() => (profileCityName.value === "未设置" ? "地址设置" : profileCityName.value));
   const profileAvatarInitial = computed(() => profileDisplayName.value.slice(0, 1) || "我");
+  const memberShippingAddress = computed(() => {
+    const source = member.value || {};
+    const provinceName = source.provinceName || source.ProvinceName || "";
+    const cityName = source.cityName || source.CityName || "";
+    const districtName = source.districtName || source.DistrictName || "";
+    const addressDetail = source.addressDetail || source.AddressDetail || "";
+    const phone = source.phone || source.Phone || "";
+    const name = source.name || source.Name || profileDisplayName.value;
+    return {
+      name,
+      phone,
+      maskedPhone: maskPhone(phone),
+      provinceName,
+      cityName,
+      districtName,
+      addressDetail,
+      fullAddress: [provinceName, cityName, districtName, addressDetail].filter(Boolean).join(""),
+      hasAddress: Boolean(provinceName && cityName && addressDetail)
+    };
+  });
   const wechatBindTitle = computed(() => (hasWechatBinding.value ? "微信已绑定" : "绑定微信，后续可免密码登录"));
   const wechatBindHint = computed(() => {
     if (hasWechatBinding.value) return "已保存微信头像、昵称和 openid，后续可用于微信快捷登录与微信支付。";
     if (!isWechatBrowser.value) return "微信授权需要在微信内打开。你可以先跳过，后续在个人中心继续绑定。";
     return "建议现在完成绑定，后续微信支付和快捷登录会更顺畅。";
   });
-  const profileRedPacketBalance = computed(() => commissionSettleableAmount.value + commissionSettledAmount.value);
   const profileAssetCards = computed(() => [
     {
       key: "wallet",
@@ -1354,23 +2038,7 @@ export function useMemberAppContext() {
       hint: "可用于余额支付",
       route: "/wallet",
       tone: "asset-wallet",
-    },
-    {
-      key: "redpacket",
-      title: "红包",
-      value: formatCurrency(profileRedPacketBalance.value),
-      hint: "待结算 + 已结算",
-      route: "/commission-records",
-      tone: "asset-redpacket",
-    },
-    {
-      key: "points",
-      title: "积分",
-      value: String(pointTotalPoints.value),
-      hint: "累计积分",
-      route: "/point-records",
-      tone: "asset-points",
-    },
+    }
   ]);
   const pendingPaymentAmount = computed(() => Number(activePaymentSession.value?.payment?.amount || activePaymentSession.value?.payment?.Amount || 0));
   const pendingPaymentWalletUsedAmount = computed(() => {
@@ -1380,7 +2048,7 @@ export function useMemberAppContext() {
       return savedWalletUsed;
     }
     return calculateWalletUsedAmount({
-      enabled: walletPaymentSelected.value,
+      enabled: walletPaymentEnabled.value && walletPaymentSelected.value,
       amount: pendingPaymentAmount.value,
       balance: walletAvailableBalance.value
     });
@@ -1460,6 +2128,12 @@ export function useMemberAppContext() {
   }
   
   function planItemOriginalAmount(item) {
+    const subtotal = planItemSubtotal(item);
+    const discountAmount = planItemDiscountAmount(item);
+    if (subtotal > 0 || discountAmount > 0) {
+      return Number((subtotal + discountAmount).toFixed(2));
+    }
+
     const originalUnitPrice = planItemOriginalUnitPrice(item);
     const quantity = Math.max(1, planItemQuantity(item));
     const days = planItemDays(item);
@@ -1490,15 +2164,30 @@ export function useMemberAppContext() {
       return originalAmount > 0 ? `原价 ${formatCurrency(originalAmount)}` : "无优惠";
     }
   
-    return `原价 ${formatCurrency(originalAmount)}，折扣 ${discountRate.toFixed(0)}%，优惠 ${formatCurrency(discountAmount)}`;
+    const parts = [`原价 ${formatCurrency(originalAmount)}`];
+    if (discountRate > 0 && Math.round(discountRate) < 100) {
+      parts.push(`折扣 ${discountRate.toFixed(0)}%`);
+    }
+    parts.push(`优惠 ${formatCurrency(discountAmount)}`);
+    return parts.join("，");
   }
   
   function recordOriginalTotal(record) {
-    return Number((record?.planItems || []).reduce((sum, item) => sum + planItemOriginalAmount(item), 0).toFixed(2));
+    if (record?.planItems?.length) {
+      return Number(record.planItems.reduce((sum, item) => sum + planItemOriginalAmount(item), 0).toFixed(2));
+    }
+    const paymentOriginalAmount = Number(record?.originalAmount || record?.OriginalAmount || record?.payment?.originalAmount || record?.Payment?.OriginalAmount || 0);
+    if (paymentOriginalAmount > 0) return Number(paymentOriginalAmount.toFixed(2));
+    return 0;
   }
   
   function recordDiscountTotal(record) {
-    return Number((record?.planItems || []).reduce((sum, item) => sum + planItemDiscountAmount(item), 0).toFixed(2));
+    if (record?.planItems?.length) {
+      return Number(record.planItems.reduce((sum, item) => sum + planItemDiscountAmount(item), 0).toFixed(2));
+    }
+    const paymentDiscountAmount = Number(record?.discountAmount || record?.DiscountAmount || record?.payment?.discountAmount || record?.Payment?.DiscountAmount || 0);
+    if (paymentDiscountAmount > 0) return Number(paymentDiscountAmount.toFixed(2));
+    return 0;
   }
   
   function formatRecordDate(value) {
@@ -1509,6 +2198,43 @@ export function useMemberAppContext() {
     const month = `${date.getMonth() + 1}`.padStart(2, "0");
     const day = `${date.getDate()}`.padStart(2, "0");
     return `${year}-${month}-${day}`;
+  }
+
+  function formatChatTimelineTime(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return `${date.getFullYear()}年${`${date.getMonth() + 1}`.padStart(2, "0")}月${`${date.getDate()}`.padStart(2, "0")}日 ${`${date.getHours()}`.padStart(2, "0")}:${`${date.getMinutes()}`.padStart(2, "0")}`;
+  }
+
+  function buildChatTimelineItems(messages = []) {
+    const items = [];
+    let previousTime = 0;
+
+    for (const message of messages) {
+      const time = new Date(message.createdAt).getTime();
+      const hasValidTime = !Number.isNaN(time);
+      const shouldShowTimeline = hasValidTime && (!previousTime || time - previousTime > 5 * 60 * 1000);
+      if (shouldShowTimeline) {
+        items.push({
+          type: "time",
+          key: `time-${message.id || message.seq || time}`,
+          label: formatChatTimelineTime(message.createdAt)
+        });
+      }
+
+      items.push({
+        type: "message",
+        key: `message-${message.id || message.seq}`,
+        message
+      });
+
+      if (hasValidTime) {
+        previousTime = time;
+      }
+    }
+
+    return items;
   }
   
   function formatDiarySessionLabel(session) {
@@ -1527,102 +2253,6 @@ export function useMemberAppContext() {
     const url = String(value || "");
     if (!url) return "";
     return url.startsWith("http://") || url.startsWith("https://") ? url : `${apiOrigin()}${url}`;
-  }
-  
-  function promotionApplicationButtonLabel() {
-    return promotionStatusKey.value === "rejected" ? "重新提交申请" : "申请成为健康管家";
-  }
-  
-  function commissionStatusLabel(value) {
-    switch (String(value || "").trim().toLowerCase()) {
-      case "frozen":
-        return "冻结中";
-      case "settleable":
-        return "待结算";
-      case "settled":
-        return "已结算";
-      case "invalid":
-        return "已失效";
-      default:
-        return "暂无状态";
-    }
-  }
-  
-  function commissionStatusTone(value) {
-    switch (String(value || "").trim().toLowerCase()) {
-      case "frozen":
-        return "frozen";
-      case "settleable":
-        return "settleable";
-      case "settled":
-        return "settled";
-      case "invalid":
-        return "invalid";
-      default:
-        return "neutral";
-    }
-  }
-  
-  function commissionStatusHint(value) {
-    switch (String(value || "").trim().toLowerCase()) {
-      case "frozen":
-        return "订单已支付，等待签收后转入待结算。";
-      case "settleable":
-        return "订单已签收，红包已转入待结算。";
-      case "settled":
-        return "本笔红包已经完成结算。";
-      case "invalid":
-        return "订单关闭或退款后，该红包已失效。";
-      default:
-        return "红包状态以平台最新结算进度为准。";
-    }
-  }
-  
-  function pointStatusLabel(value) {
-    switch (String(value || "").trim().toLowerCase()) {
-      case "frozen":
-        return "冻结中";
-      case "available":
-        return "已生效";
-      case "invalid":
-        return "已失效";
-      default:
-        return "暂无状态";
-    }
-  }
-  
-  function pointStatusTone(value) {
-    switch (String(value || "").trim().toLowerCase()) {
-      case "frozen":
-        return "frozen";
-      case "available":
-        return "available";
-      case "invalid":
-        return "invalid";
-      default:
-        return "neutral";
-    }
-  }
-  
-  function pointStatusHint(value) {
-    switch (String(value || "").trim().toLowerCase()) {
-      case "frozen":
-        return "订单签收后，积分会自动转为已生效。";
-      case "available":
-        return "积分已生效，可用于后续权益兑换。";
-      case "invalid":
-        return "该笔积分已失效，不再计入累计。";
-      default:
-        return "积分状态以平台最新规则为准。";
-    }
-  }
-  
-  function settlementStatusLabel(value) {
-    return String(value || "").trim().toLowerCase() === "completed" ? "已结算" : "处理中";
-  }
-  
-  function settlementStatusTone(value) {
-    return String(value || "").trim().toLowerCase() === "completed" ? "settled" : "neutral";
   }
   
   function walletTransactionTypeLabel(value) {
@@ -1703,7 +2333,7 @@ export function useMemberAppContext() {
   }
   
   function shouldShowVideoLaunch() {
-    return !memberVideoIntent.value;
+    return memberHomeConfig.value.liveVideoEnabled && !memberVideoIntent.value;
   }
   
   function shouldShowVideoHangup() {
@@ -1719,6 +2349,30 @@ export function useMemberAppContext() {
       return;
     }
     navigate(target.route);
+  }
+
+  async function selectMallLine(line) {
+    mallFilters.line = line || "";
+    mallPagination.value = { ...mallPagination.value, page: 1 };
+    await loadMallProducts(1);
+  }
+
+  async function selectMallSort(sort) {
+    mallFilters.sort = sort || "";
+    mallPagination.value = { ...mallPagination.value, page: 1 };
+    await loadMallProducts(1);
+  }
+
+  async function submitMallSearch() {
+    mallPagination.value = { ...mallPagination.value, page: 1 };
+    await loadMallProducts(1);
+  }
+
+  function resetMallFilters() {
+    mallFilters.line = "";
+    mallFilters.query = "";
+    mallFilters.sort = "";
+    mallPagination.value = { ...mallPagination.value, page: 1 };
   }
   
   function canEnterCurrentVideoSession() {
@@ -2203,6 +2857,12 @@ export function useMemberAppContext() {
   }
   
   async function launchVideoFlow() {
+    if (!memberHomeConfig.value.liveVideoEnabled) {
+      setFeedback("视频接诊暂未开启，请选择在线咨询。");
+      navigate("/online-chat");
+      return;
+    }
+
     if (canEnterCurrentVideoSession()) {
       await enterVideoCall();
       return;
@@ -2243,21 +2903,81 @@ export function useMemberAppContext() {
       busy.value = false;
     }
   }
-  
+
   async function loadBootstrap() {
     try {
       const result = await api("/api/bootstrap");
       categories.value = result.categories || result.Categories || [];
+      serverHomeCategorySections.value = (result.homeCategorySections || result.HomeCategorySections || [])
+        .map((section) => ({
+          id: section.id || section.Id || "",
+          key: section.code || section.Code || section.id || section.Id || "",
+          code: section.code || section.Code || "",
+          title: section.title || section.Title || "",
+          subtitle: section.subtitle || section.Subtitle || "",
+          moreLabel: section.moreLabel || section.MoreLabel || "查看更多",
+          routeType: normalizeHomeRouteType(section.routeType || section.RouteType),
+          sortOrder: Number(section.sortOrder || section.SortOrder || 0),
+          items: (section.items || section.Items || []).map((category) => ({
+            id: category.id || category.Id || "",
+            name: category.name || category.Name || "",
+            description: category.description || category.Description || "",
+            logoImageUrl: resolveLogoImageUrl(category.logoImageUrl || category.LogoImageUrl || ""),
+            summary: (category.description || category.Description || "").trim(),
+            homeGroup: normalizeCategoryHomeGroup(category.homeGroup || category.HomeGroup),
+            homeSectionId: category.homeSectionId || category.HomeSectionId || "",
+            sortOrder: Number(category.sortOrder || category.SortOrder || 0),
+            children: (category.children || category.Children || [])
+              .filter((child) => (child.active ?? child.Active) !== false)
+              .sort((left, right) => Number(left.sortOrder || left.SortOrder || 0) - Number(right.sortOrder || right.SortOrder || 0))
+              .map((child) => ({
+                id: child.id || child.Id || "",
+                name: child.name || child.Name || "",
+                description: child.description || child.Description || "",
+                logoImageUrl: resolveLogoImageUrl(child.logoImageUrl || child.LogoImageUrl || ""),
+                sortOrder: Number(child.sortOrder || child.SortOrder || 0)
+              }))
+          })).filter((category) => category.id && category.name && category.children.length)
+        }))
+        .filter((section) => section.id && section.title && section.items.length)
+        .sort((left, right) => left.sortOrder - right.sortOrder);
+      membershipLevels.value = result.membershipLevels || result.MembershipLevels || [];
       searchHotKeywords.value = normalizeSearchHotKeywords(result.searchHotKeywords || result.SearchHotKeywords || []);
       const memberHome = result.memberHome || result.MemberHome || {};
+      const consultationSettings = result.consultationSettings || result.ConsultationSettings || {};
+      const paySettings = result.paymentSettings || result.PaymentSettings || {};
+      const cycleSettings = result.treatmentCycleSettings || result.TreatmentCycleSettings || {};
+      const bulkSettings = result.mallBulkDiscountSettings || result.MallBulkDiscountSettings || {};
+      const addonGiftSettings = result.teaAddonGiftSettings || result.TeaAddonGiftSettings || {};
       memberHomeConfig.value = {
-        hideUnpaidPlanAfterHours: Number(memberHome.hideUnpaidPlanAfterHours || memberHome.HideUnpaidPlanAfterHours || 24)
+        hideUnpaidPlanAfterHours: Number(memberHome.hideUnpaidPlanAfterHours || memberHome.HideUnpaidPlanAfterHours || 24),
+        backgroundImageUrl: resolveMemberHomeImageUrl(memberHome.backgroundImageUrl || memberHome.BackgroundImageUrl || "/assets/member-home-bg.svg"),
+        brandLogoImageUrl: resolveLogoImageUrl(memberHome.brandLogoImageUrl || memberHome.BrandLogoImageUrl || ""),
+        brandName: memberHome.brandName || memberHome.BrandName || "一方食养馆",
+        brandDescription: memberHome.brandDescription || memberHome.BrandDescription || "一人一方 · 药膳食养会员制",
+        liveVideoEnabled: consultationSettings.liveVideoEnabled ?? consultationSettings.LiveVideoEnabled ?? true
       };
+      paymentSettings.value = {
+        walletPaymentEnabled: paySettings.walletPaymentEnabled ?? paySettings.WalletPaymentEnabled ?? true
+      };
+      treatmentCycleSettings.value = normalizeTreatmentCycleSettings(cycleSettings);
+      mallBulkDiscountSettings.value = normalizeMallBulkDiscountSettings(bulkSettings);
+      teaAddonGiftSettings.value = normalizeTeaAddonGiftSettings(addonGiftSettings);
+      if (!mallBulkDiscountSettings.value.options.some((item) => Number(item.packageSize) === Number(productPurchaseForm.packageSize))) {
+        productPurchaseForm.packageSize = mallBulkDiscountSettings.value.options[0]?.packageSize || 1;
+      }
+      if (!treatmentCycleSettings.value.options.some((item) => item.days === selectedSearchCycleDays.value)) {
+        selectedSearchCycleDays.value = treatmentCycleSettings.value.defaultDays;
+      }
+      if (!paymentSettings.value.walletPaymentEnabled) {
+        walletPaymentSelected.value = false;
+        productPurchaseForm.useWalletBalance = false;
+      }
     } catch (error) {
-      setFeedback(error.message || "刷新“我要食疗”页失败，请稍后重试");
+      setFeedback(error.message || "刷新“四季养生”页失败，请稍后重试");
     }
   }
-  
+
   async function loadHomeProducts() {
     homeProductsLoading.value = true;
     try {
@@ -2269,8 +2989,100 @@ export function useMemberAppContext() {
       homeProductsLoading.value = false;
     }
   }
+
+  async function loadMallProducts(page = mallPagination.value.page || 1) {
+    mallProductsLoading.value = true;
+    try {
+      const params = new URLSearchParams({
+        page: String(page || 1),
+        pageSize: String(mallPagination.value.pageSize || 20),
+        line: mallFilters.line,
+        query: mallFilters.query.trim(),
+        sort: mallFilters.sort
+      });
+      const result = await api(`/api/member/mall/products?${params.toString()}`);
+      mallProducts.value = (result.products || result.Products || []).map(normalizeMemberProduct);
+      const pagination = result.pagination || result.Pagination || {};
+      mallPagination.value = {
+        page: Number(pagination.page || pagination.Page || page || 1),
+        pageSize: Number(pagination.pageSize || pagination.PageSize || mallPagination.value.pageSize || 20),
+        totalCount: Number(pagination.totalCount || pagination.TotalCount || 0),
+        totalPages: Number(pagination.totalPages || pagination.TotalPages || 0)
+      };
+    } catch (error) {
+      mallProducts.value = [];
+      setFeedback(error.message || "四季养生商品暂时无法加载");
+    } finally {
+      mallProductsLoading.value = false;
+    }
+  }
+
+  async function loadWellnessClasses(primaryCategoryId = selectedWellnessPrimaryCategoryId.value, page = 1) {
+    wellnessClassroomLoading.value = true;
+    try {
+      selectedWellnessPrimaryCategoryId.value = primaryCategoryId || "";
+      const params = new URLSearchParams({
+        page: String(page || 1),
+        pageSize: "20"
+      });
+      if (selectedWellnessPrimaryCategoryId.value) {
+        params.set("primaryCategoryId", selectedWellnessPrimaryCategoryId.value);
+      }
+      const result = await api(`/api/member/wellness-classes?${params.toString()}`);
+      const pagination = result.pagination || result.Pagination || {};
+      wellnessClassroomData.value = {
+        categories: (result.categories || result.Categories || []).map(normalizeWellnessCategory),
+        banners: (result.banners || result.Banners || []).map(normalizeWellnessClassArticle),
+        featured: (result.featured || result.Featured || []).map(normalizeWellnessClassArticle),
+        items: (result.items || result.Items || []).map(normalizeWellnessClassArticle),
+        pagination: {
+          page: Number(pagination.page || pagination.Page || page || 1),
+          pageSize: Number(pagination.pageSize || pagination.PageSize || 20),
+          totalCount: Number(pagination.totalCount || pagination.TotalCount || 0),
+          totalPages: Number(pagination.totalPages || pagination.TotalPages || 0)
+        }
+      };
+    } catch (error) {
+      wellnessClassroomData.value = {
+        categories: [],
+        banners: [],
+        featured: [],
+        items: [],
+        pagination: { page: 1, pageSize: 20, totalCount: 0, totalPages: 0 }
+      };
+      setFeedback(error.message || "养生课堂暂时无法加载");
+    } finally {
+      wellnessClassroomLoading.value = false;
+    }
+  }
+
+  async function selectWellnessCategory(primaryCategoryId) {
+    await loadWellnessClasses(primaryCategoryId || "", 1);
+  }
+
+  async function loadWellnessClassDetail(articleId) {
+    if (!articleId) {
+      wellnessClassDetail.value = null;
+      return;
+    }
+    wellnessClassDetailLoading.value = true;
+    try {
+      const result = await api(`/api/member/wellness-classes/${encodeURIComponent(articleId)}`);
+      wellnessClassDetail.value = {
+        article: normalizeWellnessClassArticle(result.article || result.Article || {}),
+        relatedSolutions: (result.relatedSolutions || result.RelatedSolutions || []).map(normalizeTeaSolution),
+        recommendations: (result.recommendations || result.Recommendations || []).map(normalizeWellnessClassArticle)
+      };
+      api(`/api/member/wellness-classes/${encodeURIComponent(articleId)}/view`, { method: "POST" }).catch(() => {});
+    } catch (error) {
+      wellnessClassDetail.value = null;
+      setFeedback(error.message || "课堂详情暂时无法加载");
+    } finally {
+      wellnessClassDetailLoading.value = false;
+    }
+  }
   
-  async function loadProductDetail(productId) {
+  async function loadProductDetail(productId, options = {}) {
     if (!productId) {
       selectedProductDetail.value = null;
       return;
@@ -2279,20 +3091,46 @@ export function useMemberAppContext() {
     selectedProductLoading.value = true;
     productOrderPayment.value = null;
     try {
-      const result = await api(`/api/member/products/${productId}`);
+      const previousProductId =
+        selectedProductDetail.value?.product?.id ||
+        selectedProductDetail.value?.Product?.Id ||
+        selectedProductDetail.value?.detail?.id ||
+        selectedProductDetail.value?.Detail?.Id ||
+        "";
+      const shouldResetPurchaseForm = String(previousProductId || "") !== String(productId || "");
+      const solutionQuery = options.teaProduct && options.solutionId
+        ? `?solutionId=${encodeURIComponent(options.solutionId)}`
+        : "";
+      const detailPath = options.teaProduct
+        ? `/api/member/tea-products/${productId}${solutionQuery}`
+        : `/api/member/products/${productId}`;
+      const result = await api(detailPath);
       const detail = result.detail || result.Detail || {};
       const product = normalizeMemberProduct(result.product || result.Product || detail);
+      const solution = result.solution || result.Solution || detail.solution || detail.Solution || null;
       selectedProductDetail.value = {
         product,
         detail: {
           ...detail,
           media: detail.media || detail.Media || [],
-          extraSymptomNames: detail.extraSymptomNames || detail.ExtraSymptomNames || []
+          extraSymptomNames: detail.extraSymptomNames || detail.ExtraSymptomNames || [],
+          ingredients: detail.ingredients || detail.Ingredients || [],
+          solution,
+          extraSymptoms: detail.extraSymptoms || detail.ExtraSymptoms || result.extraSymptoms || result.ExtraSymptoms || [],
+          addonProducts: detail.addonProducts || detail.AddonProducts || result.addonProducts || result.AddonProducts || [],
+          relatedWellnessClasses: detail.relatedWellnessClasses || detail.RelatedWellnessClasses || result.relatedWellnessClasses || result.RelatedWellnessClasses || [],
+          teaAddonGiftSettings: detail.teaAddonGiftSettings || detail.TeaAddonGiftSettings || result.teaAddonGiftSettings || result.TeaAddonGiftSettings || teaAddonGiftSettings.value
         }
       };
-      productPurchaseForm.quantity = 1;
-      productPurchaseForm.days = product.isTeaDrink ? 7 : 0;
-      productPurchaseForm.useWalletBalance = false;
+      if (shouldResetPurchaseForm) {
+        productPurchaseForm.quantity = 1;
+        productPurchaseForm.days = 0;
+        productPurchaseForm.packageSize = mallBulkDiscountSettings.value.options[0]?.packageSize || 1;
+        productPurchaseForm.useWalletBalance = false;
+        selectedTeaAddonSymptomIds.value = [];
+      } else if (!mallBulkDiscountSettings.value.options.some((item) => Number(item.packageSize) === Number(productPurchaseForm.packageSize))) {
+        productPurchaseForm.packageSize = mallBulkDiscountSettings.value.options[0]?.packageSize || 1;
+      }
     } catch (error) {
       selectedProductDetail.value = null;
       setFeedback(error.message || "产品详情加载失败，请稍后重试");
@@ -2382,77 +3220,12 @@ export function useMemberAppContext() {
     return true;
   }
   
-  async function refreshPromotion() {
+  async function refreshInviteCard() {
     if (!member.value) return;
-    const result = await api(`/api/member/promotion/dashboard/${activeMemberId()}`);
-    promotionData.value = {
-      member: result.member || result.Member || null,
-      settings: result.settings || result.Settings || null,
-      applications: result.applications || result.Applications || [],
-      settlements: result.settlements || result.Settlements || [],
-      summary: result.summary || result.Summary || {},
+    const result = await api(`/api/member/invite-card/${activeMemberId()}`);
+    inviteCardData.value = {
       inviteCode: result.inviteCode || result.InviteCode || "",
       inviteRegisterUrl: result.inviteRegisterUrl || result.InviteRegisterUrl || ""
-    };
-  
-    const latestApplication =
-      (promotionData.value.applications || []).find(
-        (item) => String(item?.applicationType || item?.ApplicationType || "").trim().toLowerCase() === "promoter"
-      ) || null;
-    const regionSource = latestApplication || promotionData.value.member || member.value || {};
-    if (!promotionForm.provinceCode) {
-      promotionForm.provinceCode = regionSource?.provinceCode || regionSource?.ProvinceCode || "";
-      if (promotionForm.provinceCode) {
-        await loadRegionCities("promotion", promotionForm.provinceCode);
-      }
-    }
-    if (!promotionForm.cityCode) {
-      promotionForm.cityCode = regionSource?.cityCode || regionSource?.CityCode || "";
-      if (promotionForm.cityCode) {
-        await loadRegionDistricts("promotion", promotionForm.cityCode);
-      }
-    }
-    if (!promotionForm.districtCode) {
-      promotionForm.districtCode = regionSource?.districtCode || regionSource?.DistrictCode || "";
-    }
-    if (!promotionForm.cityName) {
-      promotionForm.cityName =
-        latestApplication?.cityName ||
-        latestApplication?.CityName ||
-        promotionData.value.member?.cityName ||
-        promotionData.value.member?.CityName ||
-        "";
-    }
-    if (currentPath.value === "/profile") {
-      await syncProfileRegionFormFromMember(promotionData.value.member || member.value);
-    }
-    if (!promotionForm.reason && latestApplication) {
-      promotionForm.reason = latestApplication?.reason || latestApplication?.Reason || "";
-    }
-  }
-  
-  async function refreshCommissionRecords() {
-    if (!member.value) return;
-    const result = await api(`/api/member/promotion/commissions/${activeMemberId()}`);
-    commissionData.value = {
-      summary: result.summary || result.Summary || {
-        frozenAmount: 0,
-        settleableAmount: 0,
-        settledAmount: 0
-      },
-      records: result.records || result.Records || []
-    };
-  }
-  
-  async function refreshPointRecords() {
-    if (!member.value) return;
-    const result = await api(`/api/member/promotion/points/${activeMemberId()}`);
-    pointData.value = {
-      summary: result.summary || result.Summary || {
-        totalPoints: 0,
-        recordCount: 0
-      },
-      records: result.records || result.Records || []
     };
   }
   
@@ -2522,27 +3295,6 @@ export function useMemberAppContext() {
       setFeedback(error.message || "调理日记加载失败，请稍后重试");
     } finally {
       therapyDiaryLoading.value = false;
-    }
-  }
-  
-  async function transferSettlementToWallet(settlementId) {
-    if (!member.value || !settlementId || busy.value) return;
-  
-    busy.value = true;
-    try {
-      await api("/api/member/wallet/transfer-settlement", {
-        method: "POST",
-        body: JSON.stringify({
-          memberId: activeMemberId(),
-          settlementId
-        })
-      });
-      setFeedback("结算单已转入钱包");
-      await Promise.all([refreshWallet(), refreshPromotion()]);
-    } catch (error) {
-      setFeedback(error.message || "转入钱包失败，请稍后重试");
-    } finally {
-      busy.value = false;
     }
   }
   
@@ -2735,6 +3487,9 @@ export function useMemberAppContext() {
       onReconnected: async () => {
         await refreshQuietly("reconnect refresh");
         await syncRealtimeSessionGroup();
+        if (currentPath.value === "/online-chat") {
+          await startOnlineChatPresence();
+        }
         await restoreMemberVideoSession();
       }
     });
@@ -2762,7 +3517,9 @@ export function useMemberAppContext() {
       setFeedback("登录成功");
       navigate(consumeRedirectPath());
       await refresh(false);
-      await refreshPromotion();
+      if (currentPath.value === "/invite-code") {
+        await refreshInviteCard();
+      }
     } catch (error) {
       setFeedback(error.message || "登录失败，请稍后重试");
     } finally {
@@ -2782,6 +3539,7 @@ export function useMemberAppContext() {
         method: "POST",
         body: JSON.stringify({
           ...registerForm,
+          birthday: "",
           inviteCode: registerInviteCode.value || ""
         })
       });
@@ -2793,7 +3551,6 @@ export function useMemberAppContext() {
       setFeedback("注册成功，请先绑定微信");
       navigate(`${wechatBindReturnPath}?from=register`);
       await refresh(false);
-      await refreshPromotion();
     } catch (error) {
       setFeedback(error.message || "注册失败，请稍后重试");
     } finally {
@@ -2801,47 +3558,20 @@ export function useMemberAppContext() {
     }
   }
   
-  async function submitPromotionApplication() {
-    if (!member.value) {
-      setFeedback("请先登录会员账号");
-      navigate("/login");
-      return;
-    }
-  
-    if (!canSubmitPromotionApplication.value) {
-      setFeedback("当前已有待审核申请，请耐心等待管理员审核。");
-      return;
-    }
-  
-    busy.value = true;
-    try {
-      await api("/api/member/promotion/apply-promoter", {
-        method: "POST",
-        body: JSON.stringify({
-          memberId: activeMemberId(),
-          cityName: buildSelectedRegionName("promotion", promotionForm) || promotionForm.cityName,
-          provinceCode: promotionForm.provinceCode,
-          cityCode: promotionForm.cityCode,
-          districtCode: promotionForm.districtCode,
-          reason: promotionForm.reason
-        })
-      });
-      setFeedback("健康管家申请已提交，请等待管理员审核。");
-      await refreshPromotion();
-    } catch (error) {
-      setFeedback(error.message || "申请提交失败，请稍后重试");
-    } finally {
-      busy.value = false;
-    }
-  }
-  
   async function logout() {
+    stopOnlineChatPresence();
     await stopRealtime();
+    try {
+      await fetch(apiUrl("/api/auth/logout"), { method: "POST" });
+    } catch {
+      // Local logout should still complete if the network is unavailable.
+    }
+
     stopMemberHeartbeat();
     member.value = null;
     dashboard.value = null;
     memberDashboardLoaded.value = false;
-    promotionData.value = { member: null, settings: null, applications: [], commissions: [], settlements: [], points: [], summary: {}, inviteCode: "", inviteRegisterUrl: "" };
+    inviteCardData.value = { inviteCode: "", inviteRegisterUrl: "" };
     inviteQrCodeDataUrl.value = "";
     localStorage.removeItem(storageKey);
     sessionStorage.removeItem(redirectPathKey);
@@ -2851,6 +3581,12 @@ export function useMemberAppContext() {
   }
   
   async function applySession() {
+    if (!memberHomeConfig.value.liveVideoEnabled) {
+      setFeedback("视频接诊暂未开启，请选择在线咨询。");
+      navigate("/online-chat");
+      return;
+    }
+
     if (!member.value) {
       setFeedback("请先登录会员账号");
       navigate("/login");
@@ -2874,6 +3610,12 @@ export function useMemberAppContext() {
   }
   
   async function requestVideoSession() {
+    if (!memberHomeConfig.value.liveVideoEnabled) {
+      setFeedback("视频接诊暂未开启，请选择在线咨询。");
+      navigate("/online-chat");
+      return;
+    }
+
     if (!member.value) {
       setFeedback("请先登录会员账号");
       navigate("/login");
@@ -2947,7 +3689,7 @@ export function useMemberAppContext() {
         method: "POST",
         body: JSON.stringify({
           memberId: activeMemberId(),
-          useWalletBalance: walletPaymentSelected.value,
+          useWalletBalance: walletPaymentEnabled.value && walletPaymentSelected.value,
           returnUrl: `${window.location.origin}${returnPath}`
         })
       });
@@ -2957,7 +3699,7 @@ export function useMemberAppContext() {
         setFeedback("微信支付已提交，正在同步订单状态");
         window.setTimeout(() => refresh(false), 1200);
       } else {
-        setFeedback(walletPaymentSelected.value ? "订单已完成支付，钱包已优先抵扣" : "订单已完成支付");
+        setFeedback(walletPaymentEnabled.value && walletPaymentSelected.value ? "订单已完成支付，钱包已优先抵扣" : "订单已完成支付");
       }
   
       await Promise.all([refresh(false), refreshWallet()]);
@@ -2974,15 +3716,19 @@ export function useMemberAppContext() {
     }
   }
 
-  async function saveMemberAddress() {
+  async function persistMemberAddress(successMessage = "地址已保存") {
     if (!member.value) {
       setFeedback("请先登录会员账号");
       navigate("/login");
-      return;
+      return false;
     }
     if (!profileRegionForm.provinceCode || !profileRegionForm.cityCode) {
       setFeedback("请选择省份和城市");
-      return;
+      return false;
+    }
+    if (!profileRegionForm.addressDetail.trim()) {
+      setFeedback("请填写详细地址");
+      return false;
     }
 
     busy.value = true;
@@ -2993,31 +3739,124 @@ export function useMemberAppContext() {
           provinceCode: profileRegionForm.provinceCode,
           cityCode: profileRegionForm.cityCode,
           districtCode: profileRegionForm.districtCode,
-          addressDetail: profileRegionForm.addressDetail
+          addressDetail: profileRegionForm.addressDetail.trim()
         })
       });
       member.value = result.member || result.Member || member.value;
       localStorage.setItem(storageKey, JSON.stringify(member.value));
-      setFeedback("地址已保存");
+      setFeedback(successMessage);
       await refresh(false);
-      await refreshPromotion();
-      navigate("/profile");
+      return true;
     } catch (error) {
       setFeedback(error.message || "地址保存失败，请稍后重试");
+      return false;
     } finally {
       busy.value = false;
     }
   }
 
+  async function saveMemberAddress() {
+    const saved = await persistMemberAddress();
+    if (!saved) return;
+    const returnPath = addressSettingsBackPath.value || sessionStorage.getItem(addressReturnPathKey) || "";
+    sessionStorage.removeItem(addressReturnPathKey);
+    addressSettingsBackPath.value = "/profile";
+    navigate(returnPath && returnPath !== "/address-settings" ? returnPath : "/profile");
+  }
+
   const saveProfileRegion = saveMemberAddress;
+
+  function openCheckoutAddressEditor() {
+    const checkoutPrefix = productDetailIsTea.value ? "/tea-product-checkout/" : "/product-checkout/";
+    const solutionSuffix = productDetailIsTea.value && teaCurrentSolution.value?.id
+      ? `?solutionId=${encodeURIComponent(teaCurrentSolution.value.id)}`
+      : "";
+    const returnPath = currentPath.value.startsWith("/product-checkout/") || currentPath.value.startsWith("/tea-product-checkout/")
+      ? `${currentPath.value}${window.location.search || ""}`
+      : `${checkoutPrefix}${productDetailCard.value?.id || productDetailCard.value?.Id || ""}${solutionSuffix}`;
+    sessionStorage.setItem(addressReturnPathKey, returnPath);
+    addressSettingsBackPath.value = returnPath;
+    void syncProfileRegionFormFromMember(member.value);
+    navigate("/address-settings");
+  }
+
+  function openProductCheckout() {
+    const productId = productDetailCard.value?.id || productDetailCard.value?.Id || "";
+    if (productDetailIsTea.value && !teaHasSolution.value) {
+      setFeedback("请先选择调理方案");
+      return;
+    }
+    const solutionSuffix = productDetailIsTea.value && teaCurrentSolution.value?.id
+      ? `?solutionId=${encodeURIComponent(teaCurrentSolution.value.id)}`
+      : "";
+    const checkoutPath = productDetailIsTea.value ? `/tea-product-checkout/${productId}${solutionSuffix}` : `/product-checkout/${productId}`;
+    if (!member.value) {
+      rememberRedirectPath(productId ? checkoutPath : currentPath.value);
+      navigate("/login");
+      return;
+    }
+    if (!productId) {
+      setFeedback("产品详情尚未加载完成");
+      return;
+    }
+    navigate(checkoutPath);
+  }
+
+  async function openTeaAddressSheet() {
+    await syncProfileRegionFormFromMember(member.value);
+    teaAddressSheetVisible.value = true;
+  }
+
+  function closeTeaAddressSheet() {
+    teaAddressSheetVisible.value = false;
+  }
+
+  async function payTeaSolutionFromDetail() {
+    const productId = productDetailCard.value?.id || productDetailCard.value?.Id || "";
+    if (!member.value) {
+      rememberRedirectPath(`${currentPath.value}${window.location.search || ""}`);
+      navigate("/login");
+      return;
+    }
+    if (!productId) {
+      setFeedback("产品详情尚未加载完成");
+      return;
+    }
+    if (!teaHasSolution.value) {
+      setFeedback("请先选择调理方案");
+      return;
+    }
+    if (!memberShippingAddress.value.hasAddress) {
+      await openTeaAddressSheet();
+      return;
+    }
+    await submitProductOrder();
+  }
+
+  async function saveTeaAddressAndPay() {
+    const saved = await persistMemberAddress("地址已保存，正在为您拉起支付");
+    if (!saved) return;
+    teaAddressSheetVisible.value = false;
+    await submitProductOrder();
+  }
   
   async function submitProductOrder() {
     const product = productDetailCard.value;
     const productId = product?.id || product?.Id;
     if (!productId || !member.value) return;
+    if (productDetailIsTea.value && !teaHasSolution.value) {
+      setFeedback("请先选择调理方案");
+      return;
+    }
+
+    if (!memberShippingAddress.value.hasAddress) {
+      setFeedback("请先添加收货人信息");
+      openCheckoutAddressEditor();
+      return;
+    }
   
     if (productExternalPayAmount.value > 0 && !hasWechatBinding.value) {
-      startWechatBinding(currentPath.value);
+      startWechatBinding(`${currentPath.value}${window.location.search || ""}`);
       return;
     }
   
@@ -3027,14 +3866,24 @@ export function useMemberAppContext() {
         method: "POST",
         body: JSON.stringify({
           memberId: activeMemberId(),
-          useWalletBalance: productPurchaseForm.useWalletBalance,
-          items: [
-            {
-              productId,
-              quantity: productPurchaseQuantity.value,
-              days: productDetailIsTea.value ? productPurchaseDays.value : null
-            }
-          ]
+          useWalletBalance: walletPaymentEnabled.value && productPurchaseForm.useWalletBalance,
+          remark: productCheckoutForm.note,
+          teaSolutionId: productDetailIsTea.value ? teaCurrentSolution.value?.id : null,
+          items: productDetailIsTea.value
+            ? teaOrderLineItems.value.map((item) => ({
+                productId: item.id || item.Id,
+                quantity: Math.max(1, Number(item.quantity || teaSolutionDays.value || 1)),
+                days: null,
+                packageSize: null
+              }))
+            : [
+                {
+                  productId,
+                  quantity: productPurchaseQuantity.value,
+                  days: null,
+                  packageSize: productPackageSize.value
+                }
+              ]
         })
       });
   
@@ -3049,8 +3898,8 @@ export function useMemberAppContext() {
         method: "POST",
         body: JSON.stringify({
           memberId: activeMemberId(),
-          useWalletBalance: productPurchaseForm.useWalletBalance,
-          returnUrl: `${window.location.origin}${currentPath.value}`
+          useWalletBalance: walletPaymentEnabled.value && productPurchaseForm.useWalletBalance,
+          returnUrl: `${window.location.origin}${currentPath.value}${window.location.search || ""}`
         })
       });
   
@@ -3059,7 +3908,7 @@ export function useMemberAppContext() {
         setFeedback("微信支付已提交，正在同步订单状态");
         window.setTimeout(() => refresh(false), 1200);
       } else {
-        setFeedback(productPurchaseForm.useWalletBalance ? "订单已完成支付，零钱已优先抵扣" : "订单已完成支付");
+        setFeedback(walletPaymentEnabled.value && productPurchaseForm.useWalletBalance ? "订单已完成支付，零钱已优先抵扣" : "订单已完成支付");
       }
   
       await Promise.all([refresh(false), refreshWallet()]);
@@ -3339,7 +4188,7 @@ export function useMemberAppContext() {
   }
   
   async function ensureOnlineChatSession({ requireOpen = false } = {}) {
-    if (!member.value) {
+    if (!member.value || !activeMemberId()) {
       setFeedback("请先登录会员账号");
       navigate("/login");
       return null;
@@ -3412,6 +4261,79 @@ export function useMemberAppContext() {
       method: "POST",
       body: JSON.stringify({ readerRole: "member", readerId: memberId })
     }).catch(() => {});
+  }
+
+  async function touchOnlineChatPresence(session = onlineChatSession.value) {
+    const sessionId = session?.id || session?.Id || "";
+    const memberId = activeMemberId();
+    if (!sessionId || !memberId) return;
+    await api(`/api/sessions/${sessionId}/heartbeat`, {
+      method: "POST",
+      body: JSON.stringify({ memberId })
+    }).catch(() => {});
+  }
+
+  async function markOnlineChatOffline(sessionId = onlineChatPresenceSessionId.value) {
+    const memberId = activeMemberId();
+    if (!sessionId || !memberId) return;
+    await api(`/api/sessions/${sessionId}/chat/offline`, {
+      method: "POST",
+      body: JSON.stringify({ memberId })
+    }).catch(() => {});
+  }
+
+  function markOnlineChatOfflineOnUnload() {
+    const sessionId = onlineChatPresenceSessionId.value;
+    const memberId = activeMemberId();
+    if (!sessionId || !memberId) return;
+
+    const payload = JSON.stringify({ memberId });
+    const url = apiUrl(`/api/sessions/${sessionId}/chat/offline`);
+    if (navigator.sendBeacon) {
+      const body = new Blob([payload], { type: "application/json" });
+      navigator.sendBeacon(url, body);
+      return;
+    }
+
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true
+    }).catch(() => {});
+  }
+
+  function stopOnlineChatPresence({ notify = true } = {}) {
+    if (onlineChatPresenceTimer.value) {
+      window.clearInterval(onlineChatPresenceTimer.value);
+      onlineChatPresenceTimer.value = null;
+    }
+
+    const sessionId = onlineChatPresenceSessionId.value;
+    onlineChatPresenceSessionId.value = "";
+    if (notify && sessionId) {
+      void markOnlineChatOffline(sessionId);
+    }
+  }
+
+  async function startOnlineChatPresence(session = onlineChatSession.value) {
+    const sessionId = session?.id || session?.Id || "";
+    if (!sessionId || !activeMemberId() || currentPath.value !== "/online-chat") {
+      stopOnlineChatPresence();
+      return;
+    }
+
+    if (onlineChatPresenceSessionId.value && onlineChatPresenceSessionId.value !== sessionId) {
+      stopOnlineChatPresence();
+    }
+
+    onlineChatPresenceSessionId.value = sessionId;
+    await touchOnlineChatPresence(session);
+    if (!onlineChatPresenceTimer.value) {
+      onlineChatPresenceTimer.value = window.setInterval(() => {
+        void touchOnlineChatPresence({ id: onlineChatPresenceSessionId.value });
+      }, ONLINE_CHAT_PRESENCE_HEARTBEAT_MS);
+    }
   }
   
   async function sendOnlineChatTextContent(content, { clearComposer = false } = {}) {
@@ -3607,28 +4529,9 @@ export function useMemberAppContext() {
   );
 
   watch(
-    () => promotionForm.provinceCode,
-    async (provinceCode) => {
-      promotionForm.cityCode = "";
-      promotionForm.districtCode = "";
-      promotionForm.cityName = "";
-      regionOptions.promotionDistricts = [];
-      await loadRegionCities("promotion", provinceCode);
-    }
-  );
-
-  watch(
-    () => promotionForm.cityCode,
-    async (cityCode) => {
-      promotionForm.districtCode = "";
-      await loadRegionDistricts("promotion", cityCode);
-      promotionForm.cityName = buildSelectedRegionName("promotion", promotionForm);
-    }
-  );
-
-  watch(
     () => profileRegionForm.provinceCode,
     async (provinceCode) => {
+      if (profileRegionHydrating.value) return;
       profileRegionForm.cityCode = "";
       profileRegionForm.districtCode = "";
       regionOptions.profileDistricts = [];
@@ -3639,6 +4542,7 @@ export function useMemberAppContext() {
   watch(
     () => profileRegionForm.cityCode,
     async (cityCode) => {
+      if (profileRegionHydrating.value) return;
       profileRegionForm.districtCode = "";
       await loadRegionDistricts("profile", cityCode);
     }
@@ -3650,28 +4554,22 @@ export function useMemberAppContext() {
       syncAccessiblePath(currentPath.value, true);
       if (member.value) {
         await refresh(false);
-        await refreshPromotion();
+        if (currentPath.value === "/invite-code") {
+          await refreshInviteCard();
+          await refreshInviteQrCode();
+        }
         await refreshWallet();
         await startRealtime();
         await restoreMemberVideoSession();
+        if (currentPath.value === "/products" || currentPath.value === "/seasonal-health") {
+          resetMallFilters();
+          await loadMallProducts(1);
+        }
       } else {
+        stopOnlineChatPresence();
         stopMemberHeartbeat();
         memberDashboardLoaded.value = false;
-        commissionData.value = {
-          summary: {
-            frozenAmount: 0,
-            settleableAmount: 0,
-            settledAmount: 0
-          },
-          records: []
-        };
-        pointData.value = {
-          summary: {
-            totalPoints: 0,
-            recordCount: 0
-          },
-          records: []
-        };
+        inviteCardData.value = { inviteCode: "", inviteRegisterUrl: "" };
         walletData.value = {
           member: null,
           summary: {
@@ -3699,7 +4597,25 @@ export function useMemberAppContext() {
     () => [currentPath.value, onlineChatSession.value?.id || ""].join("|"),
     async () => {
       await syncRealtimeSessionGroup();
-      if (currentPath.value === "/online-chat" && onlineChatSession.value?.id) {
+      if (currentPath.value !== "/online-chat") {
+        stopOnlineChatPresence();
+        return;
+      }
+
+      if (!member.value || !activeMemberId()) {
+        stopOnlineChatPresence();
+        syncAccessiblePath("/online-chat", true);
+        return;
+      }
+
+      if (!onlineChatSession.value?.id) {
+        const session = await ensureOnlineChatSession();
+        await startOnlineChatPresence(session);
+        return;
+      }
+
+      if (onlineChatSession.value?.id) {
+        await startOnlineChatPresence(onlineChatSession.value);
         await loadOnlineChatMessages();
       }
     }
@@ -3813,47 +4729,30 @@ export function useMemberAppContext() {
   watch(
     () => currentPath.value,
     async (path) => {
-      if (path === "/promotion" && member.value && !hasPromotionIdentity.value) {
-        navigate("/promotion-apply");
-        return;
-      }
-  
-      if (path === "/promotion-apply" && member.value && hasPromotionIdentity.value) {
-        navigate("/promotion");
-        return;
-      }
-  
-      if (["/promotion", "/profile", "/address-settings", "/wechat-bind", "/settlement-records"].includes(path) && member.value) {
-        await refreshPromotion();
+      if (path === "/invite-code" && member.value) {
+        await refreshInviteCard();
+        await refreshInviteQrCode();
       }
   
       if (["/profile", "/address-settings", "/wechat-bind"].includes(path) && member.value) {
         await refresh(false);
       }
-      if (["/register", "/promotion-apply", "/profile", "/address-settings"].includes(path)) {
+      if (["/register", "/profile", "/address-settings"].includes(path)) {
         await loadRegionProvinces();
       }
       if (["/profile", "/address-settings"].includes(path) && member.value) {
-        await syncProfileRegionFormFromMember(promotionData.value?.member || member.value);
+        await syncProfileRegionFormFromMember(member.value);
       }
   
       if (path === "/profile" && member.value) {
-        await Promise.all([refreshWallet(), refreshCommissionRecords(), refreshPointRecords()]);
-      }
-  
-      if (path === "/commission-records" && member.value) {
-        await refreshCommissionRecords();
-      }
-  
-      if (path === "/point-records" && member.value) {
-        await refreshPointRecords();
+        await refreshWallet();
       }
   
       if (path === "/wallet" && member.value) {
         await refreshWallet();
       }
   
-      if (path === "/therapy-diary" && member.value) {
+      if (path === "/therapy-diary" || path === "/customer-feedbacks") {
         await refreshFeaturedDiary();
       }
   
@@ -3862,12 +4761,37 @@ export function useMemberAppContext() {
         await performDiseaseSearch(1);
       }
   
-      if (path === "/" || path === "/products") {
+      if (path === "/") {
         await loadHomeProducts();
       }
-  
+
+      if ((path === "/products" || path === "/seasonal-health") && member.value) {
+        resetMallFilters();
+        await loadMallProducts(1);
+      }
+
       if (path.startsWith("/products/") && member.value) {
         await Promise.all([loadProductDetail(path.slice("/products/".length)), refreshWallet()]);
+      }
+
+      if (path.startsWith("/tea-products/") && member.value) {
+        await Promise.all([loadProductDetail(path.slice("/tea-products/".length), { teaProduct: true, solutionId: readTeaSolutionIdFromSearch() }), refreshWallet()]);
+      }
+
+      if (path.startsWith("/product-checkout/") && member.value) {
+        await Promise.all([
+          loadProductDetail(path.slice("/product-checkout/".length)),
+          refreshWallet(),
+          syncProfileRegionFormFromMember(member.value)
+        ]);
+      }
+
+      if (path.startsWith("/tea-product-checkout/") && member.value) {
+        await Promise.all([
+          loadProductDetail(path.slice("/tea-product-checkout/".length), { teaProduct: true, solutionId: readTeaSolutionIdFromSearch() }),
+          refreshWallet(),
+          syncProfileRegionFormFromMember(member.value)
+        ]);
       }
 
       if (path.startsWith("/plan-payment/") && member.value) {
@@ -3878,12 +4802,12 @@ export function useMemberAppContext() {
         await hydrateSearchResultDetail();
       }
 
-      if (path.startsWith("/customer-feedbacks/") && member.value) {
+      if (path.startsWith("/customer-feedbacks/")) {
         await loadCustomerFeedbackDetail(customerFeedbackId.value);
       }
   
       if (path === "/invite-code" && member.value) {
-        await refreshPromotion();
+        await refreshInviteCard();
         await refreshInviteQrCode();
       }
   
@@ -3907,6 +4831,7 @@ export function useMemberAppContext() {
   );
   const pageContext = {
     activeMemberId,
+    addressSettingsBackPath,
     api,
     applySession,
     attachMemberLocalPreview,
@@ -3919,18 +4844,10 @@ export function useMemberAppContext() {
     busy,
     callStatusLabel,
     canEnterCurrentVideoSession,
-    canSubmitPromotionApplication,
     categories,
     cleanupMemberPeer,
     clearMemberNegotiationTimeout,
     clearMemberVideoRestoreState,
-    commissionData,
-    commissionFrozenAmount,
-    commissionSettleableAmount,
-    commissionSettledAmount,
-    commissionStatusHint,
-    commissionStatusLabel,
-    commissionStatusTone,
     consumeRedirectPath,
     copyInviteLink,
     createMemberRecorder,
@@ -3989,6 +4906,10 @@ export function useMemberAppContext() {
     loadBootstrap,
     loadCustomerFeedbackDetail,
     loadHomeProducts,
+    loadMallProducts,
+    loadWellnessClasses,
+    loadWellnessClassDetail,
+    resetMallFilters,
     loadPlanPaymentDetails,
     loadProductDetail,
     login,
@@ -4007,6 +4928,17 @@ export function useMemberAppContext() {
     memberHeartbeatHandle,
     memberHeartbeatInFlight,
     memberHomeConfig,
+    mallFilters,
+    mallLineOptions,
+    mallPagination,
+    mallProducts,
+    mallProductsLoading,
+    mallBulkDiscountOptions,
+    mallBulkDiscountSettings,
+    teaAddonGiftSettings,
+    teaAddressSheetVisible,
+    memberShippingAddress,
+    paymentSettings,
     memberLocalStream,
     memberLocalVideoRef,
     memberMicPermissionDenied,
@@ -4027,8 +4959,11 @@ export function useMemberAppContext() {
     memberWechatOpenId,
     navigate,
     navigateToSearch,
+    nodulePolypCategories,
     normalizedHomeProducts,
+    normalizedMallProducts,
     normalizeMemberProduct,
+    normalizeWellnessClassArticle,
     normalizePath,
     normalizeSearchHotKeywords,
     normalizeSearchItem,
@@ -4039,17 +4974,22 @@ export function useMemberAppContext() {
     normalizeWechatPayParams,
     notifiedPlanKey,
     numberValue,
+    closeTeaAddressSheet,
     onDiaryFilesSelected,
     onOnlineChatFilesSelected,
     openDiaryFilePicker,
     openCustomerFeedbackDetail,
+    openCheckoutAddressEditor,
+    openTeaAddressSheet,
     openPlanPaymentFromChat,
+    openProductCheckout,
     openSearchResult,
     orderStatusLabel,
     onlineChatBusy,
     onlineChatFileInput,
     onlineChatLoading,
     onlineChatMessages,
+    onlineChatTimelineItems,
     onlineChatMode,
     onlineChatSession,
     onlineChatText,
@@ -4060,6 +5000,7 @@ export function useMemberAppContext() {
     parseSignalEnvelope,
     parseTimeValue,
     pay,
+    payTeaSolutionFromDetail,
     pendingPaymentAmount,
     pendingPaymentExternalAmount,
     pendingPaymentWalletUsedAmount,
@@ -4079,26 +5020,68 @@ export function useMemberAppContext() {
     planItemQuantity,
     planItemSubtotal,
     planItemUnitPrice,
-    pointData,
-    pointStatusHint,
-    pointStatusLabel,
-    pointStatusTone,
-    pointTotalPoints,
     prewarmMemberRtcResources,
     primaryCategoryMap,
     productDetail,
     productDetailCard,
+    productDetailIngredients,
+    productDetailRelatedWellnessClasses,
     productDetailIsTea,
+    productDetailMediaItems,
     productDetailPrice,
+    productDetailTags,
+    productActualQuantity,
+    productBulkDiscountRate,
+    productBulkUnitPrice,
     productExternalPayAmount,
+    productMemberDiscountRate,
+    productMemberUnitPrice,
+    productHeroCounter,
+    productHeroMedia,
+    productIntroHighlights,
+    productPriceBreakdownText,
     productMediaType,
     productMediaUrl,
     productOrderAmount,
     productOrderPayment,
+    productCheckoutDiscountAmount,
+    productCheckoutForm,
+    productCheckoutOriginalAmount,
+    productCheckoutSpecText,
+    productCheckoutUnitText,
+    productPackageCards,
+    productPackageCount,
+    productPackageSize,
     productPriceLabel,
     productPurchaseDays,
     productPurchaseForm,
     productPurchaseQuantity,
+    teaAddonGiftGlobalEnabled,
+    teaAddonGiftDiscountAmount,
+    teaAddonLineItems,
+    teaAddonMemberAmount,
+    teaAddonSymptomOptions,
+    teaCurrentSolution,
+    teaHasSolution,
+    teaMainLineItem,
+    teaMainOriginalAmount,
+    teaOrderLineItems,
+    teaPlanDiscountAmount,
+    teaPlanDiscountPercent,
+    teaPlanOriginalAmount,
+    teaProductAddonProducts,
+    teaProductExtraSymptoms,
+    teaSelectedAddonCount,
+    teaSolutionDescription,
+    teaSolutionDays,
+    teaSolutionHeroImage,
+    teaSolutionPrice,
+    teaSolutionTags,
+    teaSolutionTitle,
+    selectedTeaAddonProducts,
+    selectedTeaAddonSymptomIds,
+    isTeaAddonSymptomSelected,
+    toggleTeaAddonSymptom,
     productWalletUsedAmount,
     profileAddressSummary,
     profileAssetCards,
@@ -4106,19 +5089,7 @@ export function useMemberAppContext() {
     profileCityName,
     profileDisplayName,
     profilePhone,
-    profileRedPacketBalance,
     profileRegionForm,
-    promotionApplicationButtonLabel,
-    promotionData,
-    promotionDirectMembers,
-    promotionEntryPath,
-    promotionForm,
-    promotionRejectReason,
-    promotionRoleLabel,
-    promotionStatusHelp,
-    promotionStatusKey,
-    promotionStatusLabel,
-    promotionSubmittedAt,
     publicPaths,
     readDiseaseSearchQuery,
     readInviteCodeFromSearch,
@@ -4130,12 +5101,10 @@ export function useMemberAppContext() {
     recordPaymentStatusLabel,
     redirectPathKey,
     refresh,
-    refreshCommissionRecords,
     refreshFeaturedDiary,
+    refreshInviteCard,
     refreshInvitePreview,
     refreshInviteQrCode,
-    refreshPointRecords,
-    refreshPromotion,
     refreshTherapyDiary,
     refreshWallet,
     register,
@@ -4163,6 +5132,8 @@ export function useMemberAppContext() {
     searchResults,
     searchResultSecondaryId,
     searchSelectionKey,
+    searchDetailProductsLoading,
+    searchTreatmentCycleOptions,
     secondaryCategoryMap,
     selectedCustomerFeedback,
     selectedHistoryRecord,
@@ -4170,10 +5141,20 @@ export function useMemberAppContext() {
     selectedPlanPaymentSession,
     selectedProductDetail,
     selectedProductLoading,
+    selectedSearchCycleDays,
+    selectedSearchCycleOption,
     selectedSearchDetail,
+    selectedSearchExtraSymptomIds,
+    selectedSearchPlanTotal,
+    selectedSearchProducts,
     selectedSearchResult,
+    selectedWellnessPrimaryCategoryId,
+    selectMallLine,
+    selectMallSort,
+    selectWellnessCategory,
     saveProfileRegion,
     saveMemberAddress,
+    saveTeaAddressAndPay,
     sendMemberSignal,
     sendOnlineChatText,
     sendMemberWaitingHeartbeat,
@@ -4181,12 +5162,11 @@ export function useMemberAppContext() {
     sessions,
     sessionStatusLabel,
     setFeedback,
-    settlementStatusLabel,
-    settlementStatusTone,
     shouldShowRecordOnHome,
     shouldShowVideoHangup,
     shouldShowVideoLaunch,
     showBottomNav,
+    showFloatingOnlineChat,
     skipWechatBinding,
     splitSymptomText,
     startConsultationFromSearch,
@@ -4202,7 +5182,9 @@ export function useMemberAppContext() {
     stopRealtime,
     storageKey,
     submitProductOrder,
-    submitPromotionApplication,
+    setProductPackageSize,
+    adjustProductPackageCount,
+    submitMallSearch,
     submitTherapyDiary,
     submitTherapyDiaryComment,
     switchBottomTab,
@@ -4218,17 +5200,24 @@ export function useMemberAppContext() {
     therapyDiaryForm,
     therapyDiaryLoading,
     therapyStatusLabel,
-    transferSettlementToWallet,
+    toggleSearchExtraSymptom,
+    isSearchExtraSymptomSelected,
+    selectSearchCycleDays,
+    treatmentCycleSettings,
     uploadRecordingAsset,
     walletAvailableBalance,
     walletData,
+    walletPaymentEnabled,
     walletPaymentSelected,
     walletRecentTransactions,
     walletTotalInAmount,
     walletTotalOutAmount,
     walletTransactionDirectionLabel,
     walletTransactionTypeLabel,
-    walletTransferableSettlements,
+    wellnessClassroomData,
+    wellnessClassroomLoading,
+    wellnessClassDetail,
+    wellnessClassDetailLoading,
     wechatBindHint,
     wechatBindMessage,
     wechatBindReturnPath,
@@ -4238,6 +5227,8 @@ export function useMemberAppContext() {
   
   onMounted(async () => {
     window.addEventListener("popstate", handlePopState);
+    window.addEventListener("pagehide", markOnlineChatOfflineOnUnload);
+    window.addEventListener("beforeunload", markOnlineChatOfflineOnUnload);
     const startupSearch = new URLSearchParams(window.location.search);
     if (startupSearch.get("wechatBound") === "1") {
       wechatBindStatus.value = "success";
@@ -4274,41 +5265,61 @@ export function useMemberAppContext() {
     }
     syncAccessiblePath(window.location.pathname, true);
     await loadBootstrap();
+    if (currentPath.value === "/therapy-diary" || currentPath.value === "/customer-feedbacks") {
+      await refreshFeaturedDiary();
+    }
+    if (currentPath.value.startsWith("/customer-feedbacks/")) {
+      await loadCustomerFeedbackDetail(customerFeedbackId.value);
+    }
     await loadHomeProducts();
     await refreshInvitePreview();
     await loadRegionProvinces();
     if (member.value) {
       await refresh(false);
-      await refreshPromotion();
+      if (currentPath.value === "/invite-code") {
+        await refreshInviteCard();
+        await refreshInviteQrCode();
+      }
       await refreshWallet();
-      await syncProfileRegionFormFromMember(promotionData.value?.member || member.value);
-      if (currentPath.value === "/profile") {
-        await Promise.all([refreshCommissionRecords(), refreshPointRecords()]);
-      }
-      if (currentPath.value === "/commission-records") {
-        await refreshCommissionRecords();
-      }
-      if (currentPath.value === "/point-records") {
-        await refreshPointRecords();
-      }
+      await syncProfileRegionFormFromMember(member.value);
       if (currentPath.value === "/wallet") {
         await refreshWallet();
-      }
-      if (currentPath.value === "/therapy-diary") {
-        await refreshFeaturedDiary();
       }
       if (currentPath.value === "/search") {
         searchForm.query = readDiseaseSearchQuery();
         await performDiseaseSearch(1);
       }
+      if (currentPath.value === "/products" || currentPath.value === "/seasonal-health") {
+        resetMallFilters();
+        await loadMallProducts(1);
+      }
       if (currentPath.value.startsWith("/search-result/")) {
         await hydrateSearchResultDetail();
       }
-      if (currentPath.value.startsWith("/customer-feedbacks/")) {
-        await loadCustomerFeedbackDetail(customerFeedbackId.value);
-      }
       if (currentPath.value.startsWith("/products/")) {
         await Promise.all([loadProductDetail(currentPath.value.slice("/products/".length)), refreshWallet()]);
+      }
+      if (currentPath.value.startsWith("/tea-products/")) {
+        await Promise.all([loadProductDetail(currentPath.value.slice("/tea-products/".length), { teaProduct: true, solutionId: readTeaSolutionIdFromSearch() }), refreshWallet()]);
+      }
+      if (currentPath.value.startsWith("/product-checkout/")) {
+        await Promise.all([
+          loadProductDetail(currentPath.value.slice("/product-checkout/".length)),
+          refreshWallet(),
+          syncProfileRegionFormFromMember(member.value)
+        ]);
+      }
+      if (currentPath.value.startsWith("/tea-product-checkout/")) {
+        await Promise.all([
+          loadProductDetail(currentPath.value.slice("/tea-product-checkout/".length), { teaProduct: true, solutionId: readTeaSolutionIdFromSearch() }),
+          refreshWallet(),
+          syncProfileRegionFormFromMember(member.value)
+        ]);
+      }
+      if (currentPath.value === "/online-chat") {
+        const session = await ensureOnlineChatSession();
+        await startOnlineChatPresence(session);
+        await loadOnlineChatMessages();
       }
       await startRealtime();
       await restoreMemberVideoSession();
@@ -4316,9 +5327,12 @@ export function useMemberAppContext() {
   });
   
   onBeforeUnmount(() => {
+    stopOnlineChatPresence();
     stopRealtime().catch(() => {});
     stopMemberHeartbeat();
     window.removeEventListener("popstate", handlePopState);
+    window.removeEventListener("pagehide", markOnlineChatOfflineOnUnload);
+    window.removeEventListener("beforeunload", markOnlineChatOfflineOnUnload);
     if (memberNowTimerHandle.value) {
       window.clearInterval(memberNowTimerHandle.value);
     }

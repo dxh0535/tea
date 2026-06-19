@@ -2,6 +2,12 @@ SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
 
+/*
+    新库初始化参考脚本。
+    生产库结构升级请使用 database/sqlserver/migrations 下的正式迁移脚本，
+    API 启动流程不会再自动执行本脚本。
+*/
+
 IF OBJECT_ID('dbo.Members', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.Members (
@@ -194,6 +200,134 @@ BEGIN
 END
 GO
 
+IF OBJECT_ID('dbo.ConsultationSettings', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ConsultationSettings (
+        Id INT NOT NULL PRIMARY KEY CONSTRAINT DF_ConsultationSettings_Id DEFAULT 1,
+        LiveVideoEnabled BIT NOT NULL CONSTRAINT DF_ConsultationSettings_LiveVideoEnabled DEFAULT 1,
+        OnlineChatWelcomeMessage NVARCHAR(500) NOT NULL CONSTRAINT DF_ConsultationSettings_OnlineChatWelcomeMessage DEFAULT N'您好，我是在线食养顾问，已经收到您的咨询。您可以先描述症状、调理需求，或发送舌象图片/视频，我们会尽快为您服务。',
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_ConsultationSettings_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    INSERT INTO dbo.ConsultationSettings (Id, LiveVideoEnabled, OnlineChatWelcomeMessage, UpdatedAt)
+    VALUES (1, 1, N'您好，我是在线食养顾问，已经收到您的咨询。您可以先描述症状、调理需求，或发送舌象图片/视频，我们会尽快为您服务。', SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.PaymentSettings', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PaymentSettings (
+        Id INT NOT NULL PRIMARY KEY CONSTRAINT DF_PaymentSettings_Id DEFAULT 1,
+        WalletPaymentEnabled BIT NOT NULL CONSTRAINT DF_PaymentSettings_WalletPaymentEnabled DEFAULT 1,
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_PaymentSettings_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    INSERT INTO dbo.PaymentSettings (Id, WalletPaymentEnabled, UpdatedAt)
+    VALUES (1, 1, SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.TreatmentCycleSettings', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TreatmentCycleSettings (
+        Id INT NOT NULL PRIMARY KEY CONSTRAINT DF_TreatmentCycleSettings_Id DEFAULT 1,
+        DefaultDays INT NOT NULL CONSTRAINT DF_TreatmentCycleSettings_DefaultDays DEFAULT 20,
+        PromptText NVARCHAR(200) NOT NULL CONSTRAINT DF_TreatmentCycleSettings_PromptText DEFAULT N'客服将根据您的情况给您联系，调整调理周期。',
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_TreatmentCycleSettings_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    INSERT INTO dbo.TreatmentCycleSettings (Id, DefaultDays, PromptText, UpdatedAt)
+    VALUES (1, 20, N'客服将根据您的情况给您联系，调整调理周期。', SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.TreatmentCycleOptions', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TreatmentCycleOptions (
+        Id NVARCHAR(50) NOT NULL PRIMARY KEY,
+        Days INT NOT NULL,
+        Label NVARCHAR(50) NOT NULL,
+        SortOrder INT NOT NULL CONSTRAINT DF_TreatmentCycleOptions_SortOrder DEFAULT 1,
+        Active BIT NOT NULL CONSTRAINT DF_TreatmentCycleOptions_Active DEFAULT 1,
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_TreatmentCycleOptions_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    CREATE UNIQUE INDEX IX_TreatmentCycleOptions_Days ON dbo.TreatmentCycleOptions(Days);
+    CREATE INDEX IX_TreatmentCycleOptions_Active_SortOrder ON dbo.TreatmentCycleOptions(Active, SortOrder);
+
+    INSERT INTO dbo.TreatmentCycleOptions (Id, Days, Label, SortOrder, Active, UpdatedAt)
+    VALUES
+        ('cycle-option-10', 10, N'尝试体验装', 1, 1, SYSUTCDATETIME()),
+        ('cycle-option-20', 20, N'精准调理周期', 2, 1, SYSUTCDATETIME()),
+        ('cycle-option-30', 30, N'慢性调理大周期', 3, 1, SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.MallBulkDiscountSettings', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.MallBulkDiscountSettings (
+        Id INT NOT NULL PRIMARY KEY CONSTRAINT DF_MallBulkDiscountSettings_Id DEFAULT 1,
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_MallBulkDiscountSettings_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    INSERT INTO dbo.MallBulkDiscountSettings (Id, UpdatedAt)
+    VALUES (1, SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.MallBulkDiscountOptions', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.MallBulkDiscountOptions (
+        Id NVARCHAR(50) NOT NULL PRIMARY KEY,
+        PackageSize INT NOT NULL,
+        Label NVARCHAR(30) NOT NULL,
+        DiscountRate DECIMAL(5, 2) NOT NULL CONSTRAINT DF_MallBulkDiscountOptions_DiscountRate DEFAULT 100,
+        SortOrder INT NOT NULL CONSTRAINT DF_MallBulkDiscountOptions_SortOrder DEFAULT 1,
+        Active BIT NOT NULL CONSTRAINT DF_MallBulkDiscountOptions_Active DEFAULT 1,
+        Recommended BIT NOT NULL CONSTRAINT DF_MallBulkDiscountOptions_Recommended DEFAULT 0,
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_MallBulkDiscountOptions_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    CREATE UNIQUE INDEX IX_MallBulkDiscountOptions_PackageSize ON dbo.MallBulkDiscountOptions(PackageSize);
+    CREATE INDEX IX_MallBulkDiscountOptions_Active_SortOrder ON dbo.MallBulkDiscountOptions(Active, SortOrder);
+
+    INSERT INTO dbo.MallBulkDiscountOptions (Id, PackageSize, Label, DiscountRate, SortOrder, Active, Recommended, UpdatedAt)
+    VALUES
+        ('mall-bulk-1', 1, N'1份装', 98, 1, 1, 0, SYSUTCDATETIME()),
+        ('mall-bulk-3', 3, N'3份装', 92, 2, 1, 0, SYSUTCDATETIME()),
+        ('mall-bulk-5', 5, N'5份装', 88, 3, 1, 1, SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.TeaAddonGiftSettings', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TeaAddonGiftSettings (
+        Id INT NOT NULL PRIMARY KEY CONSTRAINT DF_TeaAddonGiftSettings_Id DEFAULT 1,
+        GlobalFreeEnabled BIT NOT NULL CONSTRAINT DF_TeaAddonGiftSettings_GlobalFreeEnabled DEFAULT 0,
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_TeaAddonGiftSettings_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    INSERT INTO dbo.TeaAddonGiftSettings (Id, GlobalFreeEnabled, UpdatedAt)
+    VALUES (1, 0, SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.MemberHomeSettings', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.MemberHomeSettings (
+        Id INT NOT NULL PRIMARY KEY CONSTRAINT DF_MemberHomeSettings_Id DEFAULT 1,
+        BackgroundImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_MemberHomeSettings_BackgroundImageUrl DEFAULT '/assets/member-home-bg.svg',
+        BrandLogoImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_MemberHomeSettings_BrandLogoImageUrl DEFAULT '',
+        BrandName NVARCHAR(30) NOT NULL CONSTRAINT DF_MemberHomeSettings_BrandName DEFAULT N'一方食养馆',
+        BrandDescription NVARCHAR(60) NOT NULL CONSTRAINT DF_MemberHomeSettings_BrandDescription DEFAULT N'一人一方 · 药膳食养会员制',
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_MemberHomeSettings_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    INSERT INTO dbo.MemberHomeSettings (Id, BackgroundImageUrl, BrandLogoImageUrl, BrandName, BrandDescription, UpdatedAt)
+    VALUES (1, N'/assets/member-home-bg.svg', N'', N'一方食养馆', N'一人一方 · 药膳食养会员制', SYSUTCDATETIME());
+END
+GO
+
 IF OBJECT_ID('dbo.SearchHotKeywords', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.SearchHotKeywords (
@@ -213,6 +347,81 @@ BEGIN
         ('search-hot-2', N'脾胃', 2, 1, SYSUTCDATETIME()),
         ('search-hot-3', N'多梦', 3, 1, SYSUTCDATETIME()),
         ('search-hot-4', N'饭后困倦', 4, 1, SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.ConstitutionTypes', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ConstitutionTypes (
+        Id NVARCHAR(50) NOT NULL CONSTRAINT PK_ConstitutionTypes PRIMARY KEY,
+        Code NVARCHAR(40) NOT NULL,
+        Name NVARCHAR(30) NOT NULL,
+        NickName NVARCHAR(30) NOT NULL CONSTRAINT DF_ConstitutionTypes_NickName DEFAULT '',
+        CoreFeatures NVARCHAR(300) NOT NULL CONSTRAINT DF_ConstitutionTypes_CoreFeatures DEFAULT '',
+        ExternalSigns NVARCHAR(300) NOT NULL CONSTRAINT DF_ConstitutionTypes_ExternalSigns DEFAULT '',
+        CommonProblems NVARCHAR(300) NOT NULL CONSTRAINT DF_ConstitutionTypes_CommonProblems DEFAULT '',
+        UserFriendlySummary NVARCHAR(300) NOT NULL CONSTRAINT DF_ConstitutionTypes_UserFriendlySummary DEFAULT '',
+        SortOrder INT NOT NULL CONSTRAINT DF_ConstitutionTypes_SortOrder DEFAULT 1,
+        Active BIT NOT NULL CONSTRAINT DF_ConstitutionTypes_Active DEFAULT 1,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_ConstitutionTypes_CreatedAt DEFAULT SYSUTCDATETIME(),
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_ConstitutionTypes_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    CREATE UNIQUE INDEX UX_ConstitutionTypes_Code ON dbo.ConstitutionTypes(Code);
+    CREATE UNIQUE INDEX UX_ConstitutionTypes_Name ON dbo.ConstitutionTypes(Name);
+    CREATE INDEX IX_ConstitutionTypes_Active_SortOrder ON dbo.ConstitutionTypes(Active, SortOrder, Id);
+
+    INSERT INTO dbo.ConstitutionTypes
+        (Id, Code, Name, NickName, CoreFeatures, ExternalSigns, CommonProblems, UserFriendlySummary, SortOrder, Active, CreatedAt, UpdatedAt)
+    VALUES
+        (N'constitution-balanced', N'balanced', N'平和体质', N'平和', N'阴阳平衡，气血充足', N'精力好、面色红润、睡眠好', N'基本无明显问题', N'身体状态良好，属于健康体质', 1, 1, SYSUTCDATETIME(), SYSUTCDATETIME()),
+        (N'constitution-qi-deficiency', N'qi_deficiency', N'气虚体质', N'气虚', N'气不足，能量偏低', N'容易疲劳、气短、动则出汗', N'免疫力低、易感冒、乏力', N'容易疲劳，属于亚健康体质', 2, 1, SYSUTCDATETIME(), SYSUTCDATETIME()),
+        (N'constitution-yang-deficiency', N'yang_deficiency', N'阳虚体质', N'阳虚', N'阳气不足，偏寒', N'手脚冰凉、怕冷、喜热饮', N'腹泻、精神差、宫寒', N'身体偏寒，属于怕冷体质', 3, 1, SYSUTCDATETIME(), SYSUTCDATETIME()),
+        (N'constitution-yin-deficiency', N'yin_deficiency', N'阴虚体质', N'阴虚', N'阴液不足，虚火上升', N'口干、手脚心热、失眠', N'上火、烦躁、睡眠差', N'容易燥热，属于虚火体质', 4, 1, SYSUTCDATETIME(), SYSUTCDATETIME()),
+        (N'constitution-phlegm-dampness', N'phlegm_dampness', N'痰湿体质', N'痰湿', N'湿气重，代谢差', N'偏胖、身体沉重、爱困', N'肥胖、油腻、痰多', N'湿气重，属于易胖体质', 5, 1, SYSUTCDATETIME(), SYSUTCDATETIME()),
+        (N'constitution-damp-heat', N'damp_heat', N'湿热体质', N'湿热', N'湿+热并存', N'长痘、出油多、口苦', N'上火、口臭、炎症', N'容易上火，属于湿热体质', 6, 1, SYSUTCDATETIME(), SYSUTCDATETIME()),
+        (N'constitution-blood-stasis', N'blood_stasis', N'血瘀体质', N'血瘀', N'气血运行不畅', N'面色暗、有斑、唇暗', N'痛经、刺痛、结节风险', N'循环差，属于瘀堵体质', 7, 1, SYSUTCDATETIME(), SYSUTCDATETIME()),
+        (N'constitution-qi-stagnation', N'qi_stagnation', N'气郁体质', N'气郁', N'气机不畅，情绪压抑', N'爱叹气、胸闷、压力大', N'失眠、焦虑、结节风险', N'压力大，属于情绪体质', 8, 1, SYSUTCDATETIME(), SYSUTCDATETIME()),
+        (N'constitution-special-diathesis', N'special_diathesis', N'特禀体质', N'特禀', N'体质敏感，易过敏', N'鼻炎、皮肤敏感、过敏反复', N'过敏、免疫异常', N'容易过敏，属于敏感体质', 9, 1, SYSUTCDATETIME(), SYSUTCDATETIME());
+END
+GO
+
+IF OBJECT_ID('dbo.FoodMedicineMaterials', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.FoodMedicineMaterials (
+        Id NVARCHAR(50) NOT NULL CONSTRAINT PK_FoodMedicineMaterials PRIMARY KEY,
+        Name NVARCHAR(60) NOT NULL,
+        AliasNames NVARCHAR(300) NOT NULL CONSTRAINT DF_FoodMedicineMaterials_AliasNames DEFAULT '',
+        OfficialSourceBatch NVARCHAR(40) NOT NULL,
+        Category NVARCHAR(40) NOT NULL,
+        ImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_FoodMedicineMaterials_ImageUrl DEFAULT '',
+        NatureFlavor NVARCHAR(80) NOT NULL CONSTRAINT DF_FoodMedicineMaterials_NatureFlavor DEFAULT '',
+        TraditionalDirection NVARCHAR(200) NOT NULL,
+        PlainEffectSummary NVARCHAR(500) NOT NULL,
+        SuitableFor NVARCHAR(500) NOT NULL,
+        UsageSuggestion NVARCHAR(500) NOT NULL,
+        Cautions NVARCHAR(600) NOT NULL,
+        NotForMedicalClaim NVARCHAR(100) NOT NULL CONSTRAINT DF_FoodMedicineMaterials_NotForMedicalClaim DEFAULT N'本信息仅作食疗科普，不替代诊疗建议',
+        SortOrder INT NOT NULL CONSTRAINT DF_FoodMedicineMaterials_SortOrder DEFAULT 1,
+        Active BIT NOT NULL CONSTRAINT DF_FoodMedicineMaterials_Active DEFAULT 1,
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_FoodMedicineMaterials_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+
+    CREATE UNIQUE INDEX IX_FoodMedicineMaterials_Name ON dbo.FoodMedicineMaterials(Name);
+    CREATE INDEX IX_FoodMedicineMaterials_Category_Batch ON dbo.FoodMedicineMaterials(Category, OfficialSourceBatch, Active, SortOrder);
+END
+GO
+
+IF OBJECT_ID('dbo.FoodMedicineMaterialTags', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.FoodMedicineMaterialTags (
+        MaterialId NVARCHAR(50) NOT NULL,
+        Tag NVARCHAR(40) NOT NULL,
+        CONSTRAINT PK_FoodMedicineMaterialTags PRIMARY KEY (MaterialId, Tag),
+        CONSTRAINT FK_FoodMedicineMaterialTags_Material FOREIGN KEY (MaterialId) REFERENCES dbo.FoodMedicineMaterials(Id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IX_FoodMedicineMaterialTags_Tag ON dbo.FoodMedicineMaterialTags(Tag, MaterialId);
 END
 GO
 
@@ -497,8 +706,10 @@ BEGIN
         Name NVARCHAR(60) NOT NULL,
         SortOrder INT NOT NULL,
         Description NVARCHAR(200) NOT NULL CONSTRAINT DF_SyndromeChildCategories_Description DEFAULT '',
+        LogoImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_SyndromeChildCategories_LogoImageUrl DEFAULT '',
         TongueImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_SyndromeChildCategories_TongueImageUrl DEFAULT '',
         TongueDescription NVARCHAR(500) NOT NULL CONSTRAINT DF_SyndromeChildCategories_TongueDescription DEFAULT '',
+        TongueImageIsUniqueDiagnosis BIT NOT NULL CONSTRAINT DF_SyndromeChildCategories_TongueImageIsUniqueDiagnosis DEFAULT 0,
         Active BIT NOT NULL,
         CONSTRAINT FK_SyndromeChildCategories_Category FOREIGN KEY (CategoryId) REFERENCES dbo.SyndromeCategories(Id)
     );
@@ -521,10 +732,24 @@ BEGIN
 END
 GO
 
+IF COL_LENGTH('dbo.SyndromeChildCategories', 'LogoImageUrl') IS NULL
+BEGIN
+    ALTER TABLE dbo.SyndromeChildCategories
+    ADD LogoImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_SyndromeChildCategories_LogoImageUrl DEFAULT '';
+END
+GO
+
 IF COL_LENGTH('dbo.SyndromeChildCategories', 'TongueDescription') IS NULL
 BEGIN
     ALTER TABLE dbo.SyndromeChildCategories
     ADD TongueDescription NVARCHAR(500) NOT NULL CONSTRAINT DF_SyndromeChildCategories_TongueDescription DEFAULT '';
+END
+GO
+
+IF COL_LENGTH('dbo.SyndromeChildCategories', 'TongueImageIsUniqueDiagnosis') IS NULL
+BEGIN
+    ALTER TABLE dbo.SyndromeChildCategories
+    ADD TongueImageIsUniqueDiagnosis BIT NOT NULL CONSTRAINT DF_SyndromeChildCategories_TongueImageIsUniqueDiagnosis DEFAULT 0;
 END
 GO
 
@@ -553,10 +778,18 @@ BEGIN
         Active BIT NOT NULL CONSTRAINT DF_CommonSymptoms_Active DEFAULT 1,
         SortOrder INT NOT NULL CONSTRAINT DF_CommonSymptoms_SortOrder DEFAULT 1,
         Remark NVARCHAR(300) NOT NULL CONSTRAINT DF_CommonSymptoms_Remark DEFAULT '',
+        IsUniqueDiagnosis BIT NOT NULL CONSTRAINT DF_CommonSymptoms_IsUniqueDiagnosis DEFAULT 0,
         CONSTRAINT FK_CommonSymptoms_SecondaryCategory FOREIGN KEY (SecondaryCategoryId) REFERENCES dbo.SyndromeChildCategories(Id)
     );
 
     CREATE INDEX IX_CommonSymptoms_SecondaryCategoryId_SortOrder ON dbo.CommonSymptoms(SecondaryCategoryId, SortOrder, Id);
+END
+GO
+
+IF COL_LENGTH('dbo.CommonSymptoms', 'IsUniqueDiagnosis') IS NULL
+BEGIN
+    ALTER TABLE dbo.CommonSymptoms
+    ADD IsUniqueDiagnosis BIT NOT NULL CONSTRAINT DF_CommonSymptoms_IsUniqueDiagnosis DEFAULT 0;
 END
 GO
 
@@ -622,12 +855,11 @@ BEGIN
         AgeRange NVARCHAR(20) NOT NULL CONSTRAINT DF_CustomerFeedbacks_AgeRange DEFAULT '',
         DirectionText NVARCHAR(100) NOT NULL CONSTRAINT DF_CustomerFeedbacks_DirectionText DEFAULT '',
         CycleText NVARCHAR(50) NOT NULL CONSTRAINT DF_CustomerFeedbacks_CycleText DEFAULT '',
+        StartTreatmentAt DATETIME2 NULL,
         Title NVARCHAR(100) NOT NULL,
         Summary NVARCHAR(300) NOT NULL CONSTRAINT DF_CustomerFeedbacks_Summary DEFAULT '',
         Content NVARCHAR(1000) NOT NULL,
         EffectTags NVARCHAR(300) NOT NULL CONSTRAINT DF_CustomerFeedbacks_EffectTags DEFAULT '',
-        CoverImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_CustomerFeedbacks_CoverImageUrl DEFAULT '',
-        VideoUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_CustomerFeedbacks_VideoUrl DEFAULT '',
         SortOrder INT NOT NULL CONSTRAINT DF_CustomerFeedbacks_SortOrder DEFAULT 1,
         Featured BIT NOT NULL CONSTRAINT DF_CustomerFeedbacks_Featured DEFAULT 1,
         Active BIT NOT NULL CONSTRAINT DF_CustomerFeedbacks_Active DEFAULT 1,
@@ -639,6 +871,23 @@ BEGIN
 
     CREATE INDEX IX_CustomerFeedbacks_Category ON dbo.CustomerFeedbacks(PrimaryCategoryId, SecondaryCategoryId, Active, Featured, SortOrder);
     CREATE INDEX IX_CustomerFeedbacks_Status ON dbo.CustomerFeedbacks(Active, Featured, SortOrder, UpdatedAt);
+END
+GO
+
+IF OBJECT_ID('dbo.CustomerFeedbackMedia', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CustomerFeedbackMedia (
+        Id NVARCHAR(50) NOT NULL PRIMARY KEY,
+        FeedbackId NVARCHAR(50) NOT NULL,
+        MediaType NVARCHAR(20) NOT NULL,
+        MediaStage NVARCHAR(20) NOT NULL CONSTRAINT DF_CustomerFeedbackMedia_MediaStage DEFAULT 'before',
+        StorageUrl NVARCHAR(500) NOT NULL,
+        SortOrder INT NOT NULL CONSTRAINT DF_CustomerFeedbackMedia_SortOrder DEFAULT 1,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_CustomerFeedbackMedia_CreatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_CustomerFeedbackMedia_Feedback FOREIGN KEY (FeedbackId) REFERENCES dbo.CustomerFeedbacks(Id)
+    );
+
+    CREATE INDEX IX_CustomerFeedbackMedia_Feedback ON dbo.CustomerFeedbackMedia(FeedbackId, SortOrder, CreatedAt);
 END
 GO
 
@@ -663,6 +912,7 @@ BEGIN
     CREATE TABLE dbo.Products (
         Id NVARCHAR(50) NOT NULL PRIMARY KEY,
         Sku NVARCHAR(50) NOT NULL,
+        ProductNumber NVARCHAR(4) NOT NULL,
         Name NVARCHAR(60) NOT NULL,
         [Line] NVARCHAR(50) NOT NULL,
         Price DECIMAL(12, 2) NOT NULL,
@@ -676,11 +926,13 @@ BEGIN
         HomeRecommendSortOrder INT NOT NULL CONSTRAINT DF_Products_HomeRecommendSortOrder DEFAULT 999,
         HomeRecommendBadge NVARCHAR(30) NOT NULL CONSTRAINT DF_Products_HomeRecommendBadge DEFAULT '',
         HomeRecommendText NVARCHAR(120) NOT NULL CONSTRAINT DF_Products_HomeRecommendText DEFAULT '',
+        TeaAddonGiftEnabled BIT NOT NULL CONSTRAINT DF_Products_TeaAddonGiftEnabled DEFAULT 0,
         Active BIT NOT NULL,
         CreatedAt DATETIME2 NOT NULL
     );
 
     CREATE UNIQUE INDEX IX_Products_Sku ON dbo.Products(Sku);
+    CREATE UNIQUE INDEX IX_Products_ProductNumber ON dbo.Products(ProductNumber);
     CREATE INDEX IX_Products_Line ON dbo.Products([Line]);
     CREATE INDEX IX_Products_HomeRecommended ON dbo.Products(HomeRecommended, HomeRecommendSortOrder);
 END
@@ -742,6 +994,13 @@ BEGIN
 END
 GO
 
+IF COL_LENGTH('dbo.Products', 'TeaAddonGiftEnabled') IS NULL
+BEGIN
+    ALTER TABLE dbo.Products
+    ADD TeaAddonGiftEnabled BIT NOT NULL CONSTRAINT DF_Products_TeaAddonGiftEnabled DEFAULT 0;
+END
+GO
+
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Products_HomeRecommended' AND object_id = OBJECT_ID('dbo.Products'))
 BEGIN
     CREATE INDEX IX_Products_HomeRecommended ON dbo.Products(HomeRecommended, HomeRecommendSortOrder);
@@ -775,6 +1034,83 @@ BEGIN
     CREATE INDEX IX_ProductExtraSymptoms_ProductId ON dbo.ProductExtraSymptoms(ProductId);
     CREATE INDEX IX_ProductExtraSymptoms_ExtraSymptomId ON dbo.ProductExtraSymptoms(ExtraSymptomId);
     CREATE UNIQUE INDEX IX_ProductExtraSymptoms_ProductId_ExtraSymptomId ON dbo.ProductExtraSymptoms(ProductId, ExtraSymptomId);
+END
+GO
+
+IF OBJECT_ID('dbo.ProductFoodMedicineIngredients', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ProductFoodMedicineIngredients (
+        Id NVARCHAR(50) NOT NULL CONSTRAINT PK_ProductFoodMedicineIngredients PRIMARY KEY,
+        ProductId NVARCHAR(50) NOT NULL,
+        MaterialId NVARCHAR(50) NOT NULL,
+        AmountGrams DECIMAL(12, 3) NOT NULL,
+        SortOrder INT NOT NULL CONSTRAINT DF_ProductFoodMedicineIngredients_SortOrder DEFAULT 1,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_ProductFoodMedicineIngredients_CreatedAt DEFAULT SYSUTCDATETIME(),
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_ProductFoodMedicineIngredients_UpdatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_ProductFoodMedicineIngredients_Product FOREIGN KEY (ProductId) REFERENCES dbo.Products(Id) ON DELETE CASCADE,
+        CONSTRAINT FK_ProductFoodMedicineIngredients_Material FOREIGN KEY (MaterialId) REFERENCES dbo.FoodMedicineMaterials(Id),
+        CONSTRAINT CK_ProductFoodMedicineIngredients_AmountGrams_Positive CHECK (AmountGrams > 0)
+    );
+
+    CREATE INDEX IX_ProductFoodMedicineIngredients_Product ON dbo.ProductFoodMedicineIngredients(ProductId, SortOrder, Id);
+    CREATE UNIQUE INDEX UX_ProductFoodMedicineIngredients_Product_Material ON dbo.ProductFoodMedicineIngredients(ProductId, MaterialId);
+END
+GO
+
+IF OBJECT_ID('dbo.TeaTreatmentSolutions', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TeaTreatmentSolutions (
+        Id NVARCHAR(50) NOT NULL CONSTRAINT PK_TeaTreatmentSolutions PRIMARY KEY,
+        SecondaryCategoryId NVARCHAR(50) NOT NULL,
+        ProductId NVARCHAR(50) NOT NULL,
+        ImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_TeaTreatmentSolutions_ImageUrl DEFAULT '',
+        Name NVARCHAR(80) NOT NULL,
+        [Description] NVARCHAR(300) NOT NULL CONSTRAINT DF_TeaTreatmentSolutions_Description DEFAULT '',
+        Days INT NOT NULL,
+        Price DECIMAL(12, 2) NOT NULL,
+        Tags NVARCHAR(500) NOT NULL CONSTRAINT DF_TeaTreatmentSolutions_Tags DEFAULT '',
+        SortOrder INT NOT NULL CONSTRAINT DF_TeaTreatmentSolutions_SortOrder DEFAULT 1,
+        Active BIT NOT NULL CONSTRAINT DF_TeaTreatmentSolutions_Active DEFAULT 1,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_TeaTreatmentSolutions_CreatedAt DEFAULT SYSUTCDATETIME(),
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_TeaTreatmentSolutions_UpdatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_TeaTreatmentSolutions_SecondaryCategory FOREIGN KEY (SecondaryCategoryId) REFERENCES dbo.SyndromeChildCategories(Id),
+        CONSTRAINT FK_TeaTreatmentSolutions_Product FOREIGN KEY (ProductId) REFERENCES dbo.Products(Id),
+        CONSTRAINT CK_TeaTreatmentSolutions_Days_Positive CHECK (Days > 0),
+        CONSTRAINT CK_TeaTreatmentSolutions_Price_NonNegative CHECK (Price >= 0)
+    );
+
+    CREATE INDEX IX_TeaTreatmentSolutions_SecondaryCategory ON dbo.TeaTreatmentSolutions(SecondaryCategoryId, Active, SortOrder, CreatedAt);
+    CREATE INDEX IX_TeaTreatmentSolutions_Product ON dbo.TeaTreatmentSolutions(ProductId, Active, SortOrder);
+END
+GO
+
+IF OBJECT_ID('dbo.SyndromeChildConstitutionPlans', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SyndromeChildConstitutionPlans (
+        Id NVARCHAR(80) NOT NULL CONSTRAINT PK_SyndromeChildConstitutionPlans PRIMARY KEY,
+        SecondaryCategoryId NVARCHAR(50) NOT NULL,
+        ConstitutionTypeId NVARCHAR(50) NOT NULL,
+        ConstitutionPatternName NVARCHAR(30) NOT NULL,
+        MainFeatures NVARCHAR(300) NOT NULL CONSTRAINT DF_SyndromeChildConstitutionPlans_MainFeatures DEFAULT '',
+        TeaTherapyPrinciple NVARCHAR(300) NOT NULL CONSTRAINT DF_SyndromeChildConstitutionPlans_TeaTherapyPrinciple DEFAULT '',
+        TeaTreatmentSolutionId NVARCHAR(50) NULL,
+        SortOrder INT NOT NULL CONSTRAINT DF_SyndromeChildConstitutionPlans_SortOrder DEFAULT 1,
+        Active BIT NOT NULL CONSTRAINT DF_SyndromeChildConstitutionPlans_Active DEFAULT 1,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_SyndromeChildConstitutionPlans_CreatedAt DEFAULT SYSUTCDATETIME(),
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_SyndromeChildConstitutionPlans_UpdatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_SyndromeChildConstitutionPlans_SecondaryCategory FOREIGN KEY (SecondaryCategoryId) REFERENCES dbo.SyndromeChildCategories(Id),
+        CONSTRAINT FK_SyndromeChildConstitutionPlans_ConstitutionType FOREIGN KEY (ConstitutionTypeId) REFERENCES dbo.ConstitutionTypes(Id),
+        CONSTRAINT FK_SyndromeChildConstitutionPlans_TeaTreatmentSolution FOREIGN KEY (TeaTreatmentSolutionId) REFERENCES dbo.TeaTreatmentSolutions(Id)
+    );
+
+    CREATE UNIQUE INDEX UX_SyndromeChildConstitutionPlans_Secondary_Pattern
+        ON dbo.SyndromeChildConstitutionPlans(SecondaryCategoryId, ConstitutionPatternName);
+    CREATE INDEX IX_SyndromeChildConstitutionPlans_Secondary_Active_SortOrder
+        ON dbo.SyndromeChildConstitutionPlans(SecondaryCategoryId, Active, SortOrder, Id);
+    CREATE INDEX IX_SyndromeChildConstitutionPlans_Constitution_Active_SortOrder
+        ON dbo.SyndromeChildConstitutionPlans(ConstitutionTypeId, Active, SortOrder, Id);
+    CREATE INDEX IX_SyndromeChildConstitutionPlans_TeaTreatmentSolution
+        ON dbo.SyndromeChildConstitutionPlans(TeaTreatmentSolutionId);
 END
 GO
 
@@ -821,12 +1157,23 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.Products WHERE Id = N'addon-demo-1')
 BEGIN
     INSERT INTO dbo.Products (
-        Id, Sku, Name, [Line], Price, SortOrder, PrimaryCategoryId, SecondaryCategoryId,
+        Id, Sku, ProductNumber, Name, [Line], Price, SortOrder, PrimaryCategoryId, SecondaryCategoryId,
         SuitableFor, Contraindications, Active, CreatedAt
     )
     VALUES
     (
-        N'addon-demo-1', N'AD001', N'陈皮和胃小方', N'药膳茶饮', 16.00, 1001, N'cat-primary-1', N'cat-secondary-1',
+        N'addon-demo-1', N'AD001',
+        (SELECT TOP 1 RIGHT(N'0000' + CONVERT(NVARCHAR(4), candidate.NumberValue), 4)
+         FROM (
+             SELECT TOP (9999) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS NumberValue
+             FROM sys.all_objects a CROSS JOIN sys.all_objects b
+         ) candidate
+         WHERE NOT EXISTS (
+             SELECT 1 FROM dbo.Products existing
+             WHERE existing.ProductNumber = RIGHT(N'0000' + CONVERT(NVARCHAR(4), candidate.NumberValue), 4)
+         )
+         ORDER BY candidate.NumberValue),
+        N'陈皮和胃小方', N'药膳茶饮', 16.00, 1001, N'cat-primary-1', N'cat-secondary-1',
         N'饭后困倦、腹胀隐隐人群的辅助加配', N'胃酸明显偏多或特殊疾病人群请先咨询专业人员', 1, SYSUTCDATETIME()
     );
 END
@@ -835,12 +1182,23 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.Products WHERE Id = N'addon-demo-2')
 BEGIN
     INSERT INTO dbo.Products (
-        Id, Sku, Name, [Line], Price, SortOrder, PrimaryCategoryId, SecondaryCategoryId,
+        Id, Sku, ProductNumber, Name, [Line], Price, SortOrder, PrimaryCategoryId, SecondaryCategoryId,
         SuitableFor, Contraindications, Active, CreatedAt
     )
     VALUES
     (
-        N'addon-demo-2', N'AD002', N'百合安睡小方', N'药膳滋补', 22.00, 1002, N'cat-primary-2', N'cat-secondary-5',
+        N'addon-demo-2', N'AD002',
+        (SELECT TOP 1 RIGHT(N'0000' + CONVERT(NVARCHAR(4), candidate.NumberValue), 4)
+         FROM (
+             SELECT TOP (9999) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS NumberValue
+             FROM sys.all_objects a CROSS JOIN sys.all_objects b
+         ) candidate
+         WHERE NOT EXISTS (
+             SELECT 1 FROM dbo.Products existing
+             WHERE existing.ProductNumber = RIGHT(N'0000' + CONVERT(NVARCHAR(4), candidate.NumberValue), 4)
+         )
+         ORDER BY candidate.NumberValue),
+        N'百合安睡小方', N'药膳滋补', 22.00, 1002, N'cat-primary-2', N'cat-secondary-5',
         N'醒后口干、多梦易醒人群的辅助加配', N'孕期及特殊体质人群请先咨询专业人员', 1, SYSUTCDATETIME()
     );
 END
@@ -849,12 +1207,23 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.Products WHERE Id = N'addon-demo-3')
 BEGIN
     INSERT INTO dbo.Products (
-        Id, Sku, Name, [Line], Price, SortOrder, PrimaryCategoryId, SecondaryCategoryId,
+        Id, Sku, ProductNumber, Name, [Line], Price, SortOrder, PrimaryCategoryId, SecondaryCategoryId,
         SuitableFor, Contraindications, Active, CreatedAt
     )
     VALUES
     (
-        N'addon-demo-3', N'AD003', N'轻盈代谢小点', N'药膳美食', 18.00, 1003, N'cat-primary-5', N'cat-secondary-13',
+        N'addon-demo-3', N'AD003',
+        (SELECT TOP 1 RIGHT(N'0000' + CONVERT(NVARCHAR(4), candidate.NumberValue), 4)
+         FROM (
+             SELECT TOP (9999) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS NumberValue
+             FROM sys.all_objects a CROSS JOIN sys.all_objects b
+         ) candidate
+         WHERE NOT EXISTS (
+             SELECT 1 FROM dbo.Products existing
+             WHERE existing.ProductNumber = RIGHT(N'0000' + CONVERT(NVARCHAR(4), candidate.NumberValue), 4)
+         )
+         ORDER BY candidate.NumberValue),
+        N'轻盈代谢小点', N'药膳美食', 18.00, 1003, N'cat-primary-5', N'cat-secondary-13',
         N'身体困重、大便偏溏场景下的辅助加配', N'脾胃极度虚弱或特殊疾病人群请先咨询专业人员', 1, SYSUTCDATETIME()
     );
 END
@@ -1062,6 +1431,9 @@ BEGIN
         OriginalUnitPrice DECIMAL(12, 2) NOT NULL CONSTRAINT DF_PlanItems_OriginalUnitPrice DEFAULT 0,
         UnitPrice DECIMAL(12, 2) NOT NULL,
         DiscountRate DECIMAL(5, 2) NOT NULL CONSTRAINT DF_PlanItems_DiscountRate DEFAULT 100,
+        PackageSize INT NOT NULL CONSTRAINT DF_PlanItems_PackageSize DEFAULT 1,
+        PackageCount INT NOT NULL CONSTRAINT DF_PlanItems_PackageCount DEFAULT 1,
+        BulkDiscountRate DECIMAL(5, 2) NOT NULL CONSTRAINT DF_PlanItems_BulkDiscountRate DEFAULT 100,
         Quantity INT NOT NULL,
         Days INT NOT NULL,
         DiscountAmount DECIMAL(12, 2) NOT NULL CONSTRAINT DF_PlanItems_DiscountAmount DEFAULT 0,
@@ -1102,6 +1474,27 @@ BEGIN
 END
 GO
 
+IF COL_LENGTH('dbo.PlanItems', 'PackageSize') IS NULL
+BEGIN
+    ALTER TABLE dbo.PlanItems
+    ADD PackageSize INT NOT NULL CONSTRAINT DF_PlanItems_PackageSize DEFAULT 1;
+END
+GO
+
+IF COL_LENGTH('dbo.PlanItems', 'PackageCount') IS NULL
+BEGIN
+    ALTER TABLE dbo.PlanItems
+    ADD PackageCount INT NOT NULL CONSTRAINT DF_PlanItems_PackageCount DEFAULT 1;
+END
+GO
+
+IF COL_LENGTH('dbo.PlanItems', 'BulkDiscountRate') IS NULL
+BEGIN
+    ALTER TABLE dbo.PlanItems
+    ADD BulkDiscountRate DECIMAL(5, 2) NOT NULL CONSTRAINT DF_PlanItems_BulkDiscountRate DEFAULT 100;
+END
+GO
+
 UPDATE dbo.PlanItems
 SET OriginalUnitPrice = UnitPrice
 WHERE OriginalUnitPrice = 0;
@@ -1119,6 +1512,21 @@ SET DiscountAmount = CASE
     ELSE 0
 END
 WHERE DiscountAmount = 0;
+GO
+
+UPDATE dbo.PlanItems
+SET PackageSize = 1
+WHERE PackageSize <= 0;
+GO
+
+UPDATE dbo.PlanItems
+SET PackageCount = CASE WHEN Quantity > 0 THEN Quantity ELSE 1 END
+WHERE PackageCount <= 0;
+GO
+
+UPDATE dbo.PlanItems
+SET BulkDiscountRate = 100
+WHERE BulkDiscountRate <= 0;
 GO
 
 IF OBJECT_ID('dbo.PaymentOrders', 'U') IS NULL

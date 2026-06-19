@@ -14,13 +14,13 @@ export default {
 </script>
 
 <template>
-<div class="phone-shell">
+<div class="phone-shell promotion-utility-shell invite-code-shell">
   <section class="record-page-card">
     <div class="page-head">
       <div>
         <div class="eyebrow">健康邀请码</div>
       </div>
-      <button class="ghost small" @click="navigate('/profile')">返回个人中心</button>
+      <button class="ghost small" @click="navigate('/profile')">个人中心</button>
     </div>
 
     <section class="info-card detail-card">

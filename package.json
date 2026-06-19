@@ -1,11 +1,22 @@
 {
-  "name": "tea-platform-prototype",
+  "name": "tea-health-platform",
   "version": "1.0.0",
-  "description": "一期食疗养生平台业务原型，包含用户端、顾问端、管理后台与轻量音视频演示能力。",
-  "main": "server/app.js",
+  "description": "食疗养生平台统一入口，当前主路径为 .NET API 与 Vue 三端。",
   "scripts": {
-    "start": "node server/app.js",
-    "test": "node --test tests/server.test.js"
+    "start": "start-all.cmd",
+    "start:api": "powershell -ExecutionPolicy Bypass -File .\\tools\\restart-all.ps1 -Only api",
+    "start:admin": "powershell -ExecutionPolicy Bypass -File .\\tools\\restart-all.ps1 -Only admin -SkipBuild",
+    "start:member": "powershell -ExecutionPolicy Bypass -File .\\tools\\restart-all.ps1 -Only member -SkipBuild",
+    "start:consultant": "powershell -ExecutionPolicy Bypass -File .\\tools\\restart-all.ps1 -Only consultant -SkipBuild",
+    "start:promotion": "npm --prefix apps/tea-promotion-h5 run dev -- --host 0.0.0.0 --port 5176",
+    "stop": "stop-all.cmd",
+    "build:api": "dotnet build src/TeaHealth.Api/TeaHealth.Api.csproj --no-restore /m:1 -o .tmp-build/api",
+    "build:admin": "npm --prefix apps/tea-web run build",
+    "build:member": "npm --prefix apps/tea-member-mobile run build",
+    "build:consultant": "npm --prefix apps/tea-consultant run build",
+    "build:promotion": "npm --prefix apps/tea-promotion-h5 run build",
+    "build": "npm run build:api && npm run build:admin && npm run build:member && npm run build:consultant",
+    "test": "npm run build"
   },
   "license": "UNLICENSED"
 }

@@ -44,6 +44,27 @@ public sealed class PublicEndpointItemOptions
     public string BaseUrl { get; set; } = "";
 }
 
+public sealed class AppSecurityOptions
+{
+    public CorsSecurityOptions Cors { get; set; } = new();
+    public AuthSecurityOptions Auth { get; set; } = new();
+}
+
+public sealed class CorsSecurityOptions
+{
+    public string[] AllowedOrigins { get; set; } = [];
+}
+
+public sealed class AuthSecurityOptions
+{
+    public string CookieName { get; set; } = "tea_auth";
+    public string CookieDomain { get; set; } = "";
+    public string CookieSameSite { get; set; } = "Lax";
+    public string CookieSecurePolicy { get; set; } = "SameAsRequest";
+    public int SessionHours { get; set; } = 12;
+    public string SigningKey { get; set; } = "";
+}
+
 public sealed class WechatOptions
 {
     public WechatOfficialAccountOptions OfficialAccount { get; set; } = new();

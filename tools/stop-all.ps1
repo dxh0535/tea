@@ -2,14 +2,14 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-$ports = @(5173, 5174, 5175, 5188)
+$ports = @(5173, 5174, 5175, 5176, 5188)
 
 function Get-PortProcessIds {
     param(
         [int]$Port
     )
 
-    $lines = netstat -ano -p tcp | Select-String -Pattern "[:\.]$Port\s"
+    $lines = netstat -ano -p tcp | Select-String -Pattern "[:\.]$Port\s+.*\sLISTENING\s"
     if (-not $lines) {
         return @()
     }

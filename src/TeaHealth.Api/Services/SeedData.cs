@@ -18,6 +18,7 @@ public static class SeedData
             [
                 new AdminUser { Id = "admin-1", Name = "平台管理员", Account = "admin", Password = "admin123" }
             ],
+            HomeCategorySections = BuildHomeCategorySections(),
             Categories = BuildCategories(),
             Products = BuildProducts(),
             SearchHotKeywords = BuildSearchHotKeywords()
@@ -30,6 +31,15 @@ public static class SeedData
         new() { Id = "search-hot-2", Keyword = "脾胃", SortOrder = 2, Active = true, UpdatedAt = DateTime.UtcNow },
         new() { Id = "search-hot-3", Keyword = "多梦", SortOrder = 3, Active = true, UpdatedAt = DateTime.UtcNow },
         new() { Id = "search-hot-4", Keyword = "饭后困倦", SortOrder = 4, Active = true, UpdatedAt = DateTime.UtcNow }
+    ];
+
+    private static List<HomeCategorySection> BuildHomeCategorySections() =>
+    [
+        new() { Id = "home-section-viscera", Code = "viscera", Title = "脏腑与辨证调理", Subtitle = "按脏腑方向查看可调理内容", MoreLabel = "查看更多", RouteType = "viscera", SortOrder = 1, Active = true, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow },
+        new() { Id = "home-section-common", Code = "common", Title = "常见症状与亚健康", Subtitle = "按日常困扰快速找到调理方向", MoreLabel = "查看更多", RouteType = "search", SortOrder = 2, Active = true, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow },
+        new() { Id = "home-section-chronic", Code = "chronic", Title = "慢病与专项调理", Subtitle = "按慢性与专项问题查看调理方向", MoreLabel = "查看更多", RouteType = "search", SortOrder = 3, Active = true, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow },
+        new() { Id = "home-section-nodule", Code = "nodule", Title = "结节调理", Subtitle = "按结节部位查看调理方向", MoreLabel = "查看更多", RouteType = "nodule", SortOrder = 4, Active = true, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow },
+        new() { Id = "home-section-polyp", Code = "polyp", Title = "息肉调理", Subtitle = "按息肉部位查看调理方向", MoreLabel = "查看更多", RouteType = "nodule", SortOrder = 5, Active = true, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow }
     ];
 
     public static List<MembershipLevel> BuildMembershipLevels() =>
@@ -96,6 +106,7 @@ public static class SeedData
             Name = "脾胃调理",
             SortOrder = 1,
             HomeGroup = "viscera",
+            HomeSectionId = "home-section-viscera",
             Active = true,
             Children =
             [
@@ -110,6 +121,7 @@ public static class SeedData
             Name = "睡眠调理",
             SortOrder = 2,
             HomeGroup = "common_disease",
+            HomeSectionId = "home-section-common",
             Active = true,
             Children =
             [
@@ -124,6 +136,7 @@ public static class SeedData
             Name = "气血调理",
             SortOrder = 3,
             HomeGroup = "common_disease",
+            HomeSectionId = "home-section-common",
             Active = true,
             Children =
             [
@@ -138,6 +151,7 @@ public static class SeedData
             Name = "女性养护",
             SortOrder = 4,
             HomeGroup = "common_disease",
+            HomeSectionId = "home-section-chronic",
             Active = true,
             Children =
             [
@@ -152,6 +166,7 @@ public static class SeedData
             Name = "代谢轻养",
             SortOrder = 5,
             HomeGroup = "common_disease",
+            HomeSectionId = "home-section-common",
             Active = true,
             Children =
             [
@@ -207,6 +222,7 @@ public static class SeedData
                 {
                     Id = $"p{id++}",
                     Sku = $"{config.Prefix}{index + 1:000}",
+                    ProductNumber = $"{list.Count + 1:0000}",
                     Name = $"{config.Names[index % config.Names.Length]}{config.Line.Replace("药膳", string.Empty)}{index + 1}号",
                     Line = config.Line,
                     Price = config.BasePrice + (index % 5) * 6,
@@ -230,6 +246,7 @@ public static class SeedData
         {
             Id = "addon-demo-1",
             Sku = "AD001",
+            ProductNumber = "0115",
             Name = "陈皮和胃小方",
             Line = "药膳茶饮",
             Price = 16m,
@@ -247,6 +264,7 @@ public static class SeedData
         {
             Id = "addon-demo-2",
             Sku = "AD002",
+            ProductNumber = "0116",
             Name = "百合安睡小方",
             Line = "药膳滋补",
             Price = 22m,
@@ -264,6 +282,7 @@ public static class SeedData
         {
             Id = "addon-demo-3",
             Sku = "AD003",
+            ProductNumber = "0117",
             Name = "轻盈代谢小点",
             Line = "药膳美食",
             Price = 18m,

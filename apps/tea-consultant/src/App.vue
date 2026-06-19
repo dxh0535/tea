@@ -1,8 +1,10 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import ConsultantLoginView from "./components/ConsultantLoginView.vue";
-import ConsultantView from "./components/ConsultantView.vue";
+import OnlineChatModule from "./components/OnlineChatModule.vue";
+import VideoConsultationModule from "./components/VideoConsultationModule.vue";
 
+const defaultModulePath = "/online-chat";
 const consultant = ref(readStoredConsultant());
 const currentPath = ref(normalizePath(window.location.pathname));
 const consultantStatus = reactive({
@@ -11,6 +13,7 @@ const consultantStatus = reactive({
 });
 
 const showLoginPage = computed(() => currentPath.value === "/login");
+const activeModulePath = computed(() => (currentPath.value === "/video-consultation" ? "/video-consultation" : "/online-chat"));
 const consultantDisplayName = computed(() => consultant.value?.name || consultant.value?.Name || "未登录");
 const realtimeLabel = computed(() => {
   return (
@@ -25,14 +28,20 @@ const realtimeLabel = computed(() => {
 
 function readStoredConsultant() {
   try {
-    return JSON.parse(localStorage.getItem("tea-consultant") || "null");
+    const user = JSON.parse(localStorage.getItem("tea-consultant") || "null");
+    if (user && ("password" in user || "Password" in user)) {
+      delete user.password;
+      delete user.Password;
+      localStorage.setItem("tea-consultant", JSON.stringify(user));
+    }
+    return user;
   } catch {
     return null;
   }
 }
 
 function normalizePath(path) {
-  if (!path || path === "/index.html") return "/";
+  if (!path || path === "/index.html" || path === "/") return defaultModulePath;
   return path.replace(/\/+$/, "") || "/";
 }
 
@@ -51,7 +60,12 @@ function ensureRouteState() {
   }
 
   if (consultant.value && showLoginPage.value) {
-    navigate("/");
+    navigate(defaultModulePath);
+    return;
+  }
+
+  if (consultant.value && !["/online-chat", "/video-consultation"].includes(currentPath.value)) {
+    navigate(defaultModulePath);
   }
 }
 
@@ -63,7 +77,7 @@ function handlePopState() {
 function handleAuthChanged(event) {
   consultant.value = event.detail?.consultant ?? readStoredConsultant();
   if (consultant.value) {
-    navigate("/");
+    navigate(defaultModulePath);
     return;
   }
 
@@ -111,6 +125,22 @@ onBeforeUnmount(() => {
 
       <div class="topbar-meta">
         <span class="badge soft">当前顾问：{{ consultantDisplayName }}</span>
+        <nav class="module-nav" aria-label="顾问端模块导航">
+          <button
+            type="button"
+            :class="{ active: activeModulePath === '/online-chat' }"
+            @click="navigate('/online-chat')"
+          >
+            在线接诊
+          </button>
+          <button
+            type="button"
+            :class="{ active: activeModulePath === '/video-consultation' }"
+            @click="navigate('/video-consultation')"
+          >
+            视频接诊
+          </button>
+        </nav>
         <span class="badge accent">在线 {{ consultantStatus.queueCount }} 人</span>
         <span
           class="badge"
@@ -128,7 +158,8 @@ onBeforeUnmount(() => {
 
     <main class="page-content" :class="{ compact: consultant && !showLoginPage }">
       <ConsultantLoginView v-if="showLoginPage" />
-      <ConsultantView v-else />
+      <VideoConsultationModule v-else-if="activeModulePath === '/video-consultation'" />
+      <OnlineChatModule v-else />
     </main>
   </div>
 </template>
@@ -220,6 +251,31 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.module-nav {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 16px;
+  background: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.module-nav button {
+  border: none;
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: transparent;
+  color: #475569;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.module-nav button.active {
+  background: #ffffff;
+  color: #0f766e;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
 }
 
 .badge {

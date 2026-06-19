@@ -11,6 +11,9 @@ const loading = ref(false);
 const search = ref("");
 const paymentFilter = ref("all");
 const fulfillmentFilter = ref("all");
+const startDate = ref("");
+const endDate = ref("");
+const activeActionOrderId = ref("");
 const pagination = ref({ page: 1, pageSize: 20, totalCount: 0, totalPages: 0 });
 
 const shipmentForms = reactive({});
@@ -18,6 +21,20 @@ const refundForms = reactive({});
 
 const sessions = computed(() => orderData.value?.records || orderData.value?.Records || []);
 const stats = computed(() => orderData.value?.stats || orderData.value?.Stats || {});
+
+const statusTabs = [
+  { key: "all", label: "全部订单", payment: "all", fulfillment: "all" },
+  { key: "pending-pay", label: "待付款", payment: "pending", fulfillment: "all" },
+  { key: "pending-ship", label: "待发货", payment: "all", fulfillment: "paid_pending_ship" },
+  { key: "shipping", label: "配送中", payment: "all", fulfillment: "shipped" },
+  { key: "completed", label: "已完成", payment: "all", fulfillment: "completed" },
+  { key: "after-sale", label: "售后/退款", payment: "refunded", fulfillment: "all" }
+];
+
+const activeStatusTab = computed(() => {
+  const matched = statusTabs.find((item) => item.payment === paymentFilter.value && item.fulfillment === fulfillmentFilter.value);
+  return matched?.key || "all";
+});
 
 const orderRecords = computed(() =>
   sessions.value
@@ -64,6 +81,13 @@ const orderRecords = computed(() =>
         trackingNo: fulfillment?.trackingNo || fulfillment?.TrackingNo || "",
         shippedAt: fulfillment?.shippedAt || fulfillment?.ShippedAt || "",
         deliveredAt: fulfillment?.deliveredAt || fulfillment?.DeliveredAt || "",
+        memberLevelLabel: payment.memberLevelLabel || payment.MemberLevelLabel || fulfillment?.memberLevelLabel || fulfillment?.MemberLevelLabel || "普通会员",
+        address: [
+          member.provinceName || member.ProvinceName,
+          member.cityName || member.CityName,
+          member.districtName || member.DistrictName,
+          member.addressDetail || member.AddressDetail
+        ].filter(Boolean).join(""),
         planItems: plan.planItems || plan.PlanItems || []
       };
     })
@@ -123,6 +147,18 @@ function planItemQuantity(item) {
 
 function planItemUnitPrice(item) {
   return Number(item.unitPrice || item.UnitPrice || item.price || item.Price || 0);
+}
+
+function planItemProductName(item, index = 0) {
+  return item.productName || item.ProductName || `产品 ${index + 1}`;
+}
+
+function firstPlanItem(record) {
+  return record.planItems?.[0] || null;
+}
+
+function extraPlanItemCount(record) {
+  return Math.max(0, Number(record.planItems?.length || 0) - 1);
 }
 
 function planItemDiscountRate(item) {
@@ -197,6 +233,20 @@ function formatDateTime(value) {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+function formatShortDateTime(value) {
+  if (!value) return "--";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function maskPhone(value) {
+  const text = String(value || "");
+  if (text.length < 7) return text || "--";
+  return `${text.slice(0, 3)}****${text.slice(-4)}`;
+}
+
 function paymentLabel(status) {
   return (
     {
@@ -218,6 +268,40 @@ function fulfillmentLabel(status) {
       closed: "已关闭"
     }[status] || "未生成履约单"
   );
+}
+
+function orderStatusLabel(record) {
+  if (record.paymentStatus === "pending") return "待付款";
+  if (record.paymentStatus === "refunded") return "已退款";
+  if (record.paymentStatus === "closed" || record.fulfillmentStatus === "closed") return "已取消";
+  if (record.fulfillmentStatus === "paid_pending_ship") return "待发货";
+  if (record.fulfillmentStatus === "shipped") return "配送中";
+  if (record.fulfillmentStatus === "delivered" || record.fulfillmentStatus === "completed") return "已完成";
+  return paymentLabel(record.paymentStatus);
+}
+
+function orderStatusTone(record) {
+  const label = orderStatusLabel(record);
+  if (label === "待付款") return "warning";
+  if (label === "待发货") return "danger";
+  if (label === "配送中") return "info";
+  if (label === "已完成") return "success";
+  if (label === "已退款" || label === "已取消") return "neutral";
+  return "neutral";
+}
+
+function paymentMethodLabel(record) {
+  if (record.walletUsedAmount > 0 && record.externalPayAmount > 0) return "混合支付";
+  if (record.walletUsedAmount > 0 && record.externalPayAmount <= 0) return "余额支付";
+  if (record.externalPayAmount > 0 || record.paymentStatus === "paid") return "微信支付";
+  return "--";
+}
+
+function paymentMethodIcon(record) {
+  if (paymentMethodLabel(record) === "微信支付") return "微";
+  if (paymentMethodLabel(record) === "余额支付") return "钱";
+  if (paymentMethodLabel(record) === "混合支付") return "混";
+  return "支";
 }
 
 function promotionSettlementLabel(record) {
@@ -304,6 +388,8 @@ async function refresh() {
     if (search.value.trim()) params.set("query", search.value.trim());
     if (paymentFilter.value !== "all") params.set("paymentStatus", paymentFilter.value);
     if (fulfillmentFilter.value !== "all") params.set("fulfillmentStatus", fulfillmentFilter.value);
+    if (startDate.value) params.set("startTime", `${startDate.value}T00:00:00`);
+    if (endDate.value) params.set("endTime", `${endDate.value}T23:59:59`);
     orderData.value = await api(`/api/admin/orders?${params}`);
     pagination.value = {
       page: Number(orderData.value?.pagination?.page || orderData.value?.Pagination?.Page || pagination.value.page || 1),
@@ -319,6 +405,27 @@ async function refresh() {
 function handleSearch() {
   pagination.value.page = 1;
   refresh();
+}
+
+function resetFilters() {
+  search.value = "";
+  paymentFilter.value = "all";
+  fulfillmentFilter.value = "all";
+  startDate.value = "";
+  endDate.value = "";
+  pagination.value.page = 1;
+  refresh();
+}
+
+function selectStatusTab(tab) {
+  paymentFilter.value = tab.payment;
+  fulfillmentFilter.value = tab.fulfillment;
+  pagination.value.page = 1;
+  refresh();
+}
+
+function toggleActions(record) {
+  activeActionOrderId.value = activeActionOrderId.value === record.id ? "" : record.id;
 }
 
 function changePage(page) {

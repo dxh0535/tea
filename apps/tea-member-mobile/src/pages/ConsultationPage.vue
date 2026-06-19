@@ -16,7 +16,13 @@ export default {
 <template>
 <div class="phone-shell">
   <section class="video-card">
-    <div class="video-stage">
+    <div v-if="!memberHomeConfig.liveVideoEnabled" class="video-disabled-state">
+      <div class="video-avatar"></div>
+      <h3>视频接诊暂未开启</h3>
+      <p>当前可先使用在线接诊，顾问会通过文字、图片或语音继续为你服务。</p>
+      <button class="primary wide" type="button" @click="navigate('/online-chat')">进入在线接诊</button>
+    </div>
+    <div v-else class="video-stage">
       <div class="video-badge">{{ isLiveVideoSession ? callStatusLabel() : sessionStatusLabel(currentSession?.status || '') }}</div>
       <video v-if="memberVideoIntent" ref="memberLocalVideoRef" class="member-live-video" autoplay muted playsinline></video>
       <audio ref="memberRemoteAudioRef" autoplay playsinline></audio>
@@ -119,6 +125,7 @@ export default {
       <div v-if="currentRecord.paymentStatus === 'pending'" class="wallet-payment-panel">
         <div class="payment-method-title">支付方式</div>
         <button
+          v-if="walletPaymentEnabled"
           class="payment-method-row wallet"
           :class="{ selected: walletPaymentSelected }"
           type="button"
@@ -138,7 +145,7 @@ export default {
             <em>需在线支付 {{ formatCurrency(pendingPaymentExternalAmount) }}</em>
           </span>
         </div>
-        <p class="wallet-page-tip">余额不足时，将自动组合在线支付。</p>
+        <p v-if="walletPaymentEnabled" class="wallet-page-tip">余额不足时，将自动组合在线支付。</p>
       </div>
       <button v-if="currentRecord.paymentStatus === 'pending'" class="primary wide pay-button" :disabled="busy" @click="pay">立即支付</button>
     </div>
